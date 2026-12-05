@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Ban, Info, PackageCheck } from 'lucide-react';
 import { CATALOG_BY_ID, normalizeQuantity, RESOURCE_CATALOG } from '../domain/catalog';
-import { formatNumber, t } from '../i18n/translations';
+import { formatDateTime, formatNumber, t } from '../i18n/translations';
 import { useReliefGrid } from '../state/ReliefGridContext';
 import { StatusText } from '../components/StatusText';
 
@@ -21,6 +21,8 @@ export function SupplierPortal() {
   );
   const [pickupLocation, setPickupLocation] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
+  const [availableFrom, setAvailableFrom] = useState('');
+  const [availableUntil, setAvailableUntil] = useState('');
   const [restrictions, setRestrictions] = useState('');
 
   const normalized = useMemo(() => {
@@ -46,7 +48,13 @@ export function SupplierPortal() {
       return;
     }
     const now = new Date();
-    const weekLater = new Date(now.getTime() + 7 * 86_400_000);
+    const start = availableFrom ? new Date(availableFrom + 'T00:00:00') : now;
+    const end = availableUntil ? new Date(availableUntil + 'T23:59:59') : new Date(Math.max(start.getTime(), now.getTime()) + 7 * 86_400_000);
+    if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= now || end <= start
+      || (logisticsMode === 'pickup_required' && !pickupLocation.trim())) {
+      notify(hi ? 'उपलब्धता की तारीखें और सामान लेने की जगह जाँचें।' : 'Check the availability dates and pickup location.', 'red');
+      return;
+    }
     setSending(true);
     try {
       await submitPledge({
@@ -58,8 +66,8 @@ export function SupplierPortal() {
         baseUnit: normalized.baseUnit,
         condition,
         expiryDate: expiryDate || null,
-        availableFrom: now.toISOString(),
-        availableUntil: weekLater.toISOString(),
+        availableFrom: start.toISOString(),
+        availableUntil: end.toISOString(),
         logisticsMode,
         pickupLocation: pickupLocation.trim() || undefined,
         restrictions: restrictions.trim() || undefined,
@@ -199,6 +207,19 @@ export function SupplierPortal() {
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-2.5">
+            <label>
+              {hi ? 'उपलब्धता शुरू' : 'Available from'}
+              <input type="date" className="field-input mt-1 w-full" value={availableFrom}
+                onChange={(event) => setAvailableFrom(event.target.value)} />
+            </label>
+            <label>
+              {hi ? 'उपलब्धता समाप्त' : 'Available until'}
+              <input type="date" className="field-input mt-1 w-full" value={availableUntil}
+                onChange={(event) => setAvailableUntil(event.target.value)} />
+            </label>
+          </div>
+
           <div>
             <label htmlFor="sup-log" className="block text-[var(--field-muted)] mb-1">
               Logistics mode
@@ -278,6 +299,9 @@ export function SupplierPortal() {
                           <p className="text-[11px] text-[var(--field-muted)]">
                             {p.supplierName} · {p.offeredQty} {p.originalUnit}
                           </p>
+                          {p.availableUntil && <p className="text-[11px] text-[var(--field-muted)]">
+                            {hi ? 'इस तारीख तक उपलब्ध' : 'Available until'} {formatDateTime(p.availableUntil, lang)}
+                          </p>}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono text-[var(--field-ink)]">
                           {formatNumber(p.normalizedQty, lang)} {p.baseUnit}

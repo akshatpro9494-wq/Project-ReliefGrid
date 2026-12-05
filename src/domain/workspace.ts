@@ -31,6 +31,8 @@ export interface WorkspaceDataset {
   incidents: Incident[];
   organizations: Organization[];
   orgApplications: OrganizationApplication[];
+  governanceApplications?: OrganizationApplication[];
+  governanceOrganizations?: Organization[];
   zones: ReliefZone[];
   centers: ReliefCenter[];
   requirements: Requirement[];
@@ -51,6 +53,7 @@ export interface WorkspaceDataset {
   auditLogs: AuditLogEntry[];
   notifications: AppNotification[];
   settings: OperationalSettings;
+  configuredSettings?: OperationalSettings;
   seedOutbox: OfflineOutboxItem[];
 }
 

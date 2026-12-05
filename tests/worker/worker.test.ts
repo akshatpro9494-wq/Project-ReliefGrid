@@ -430,6 +430,19 @@ test('FirestoreRestClient targets exact dedicated named database and round-trips
   assert.deepEqual(fromFirestoreValue(encoded), { qty: 500, ratio: 0.75, active: true, tags: ['water'] });
 });
 
+test('the production Firestore probe invokes the runtime fetch without a client receiver', async (t) => {
+  t.mock.method(globalThis, 'fetch', async function (this: unknown, input: RequestInfo | URL) {
+    assert.ok(this === undefined || this === globalThis);
+    assert.match(String(input), /firestore\.googleapis\.com/);
+    return new Response('{}', { status: 404 });
+  });
+  const env = { ...BASE_ENV, APP_ENV: 'production', RELIEFGRID_FIREBASE_ENABLED: 'true' };
+  const response = await handleApiRequest(new Request('https://reliefgrid.example/api/health?verify=1'), env);
+  const body = await response.json();
+  assert.equal(body.liveVerification.firestoreRestProbe.reachable, true);
+  assert.equal(body.liveVerification.firestoreRestProbe.rulesResponding, true);
+});
+
 test('Rate limiter triggers 429 with Retry-After header when burst exceeded', async () => {
   clearIsolateRateLimits();
   let got429 = false;
