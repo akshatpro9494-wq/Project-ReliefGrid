@@ -366,14 +366,13 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
               </defs>
               <rect width="840" height="420" fill="url(#rgGrid)" />
 
-              {/* Simulated river corridor visual guide */}
-              <path
+              {mode === 'simulation' && <path
                 d="M 40 280 Q 260 220, 440 245 T 810 155"
                 fill="none"
                 stroke="rgba(56, 189, 248, 0.22)"
                 strokeWidth="18"
                 strokeLinecap="round"
-              />
+              />}
 
               {/* Relief Zones */}
               {dataset.zones.map((z) => {

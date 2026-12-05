@@ -17,15 +17,15 @@ Starting revision `fe4f71cb44a7edad7ffd6aa50310c2b45f12f5d1` on `main`, the cano
 | Domain and Worker tests | PASS | 14 domain and 13 Worker cases, including concurrent allocation, JWT verification and exercise endpoint isolation |
 | Vite build and Wrangler dry run | PASS | 24 static assets. Worker bundle 160.92 KiB gzip |
 | Local workerd and public asset scan | PASS | Homepage, nested route, manifest and service worker responded. JSON API routing, anonymous auth rejection and production exercise exclusion were verified. The frontend scan found no secret markers or fixture identifiers |
-| Browser regression and visual inspection | PARTIAL | Headless browser coverage is configured in CI. The local Windows browser exited at launch |
+| Browser regression and visual inspection | PASS for checked flows | Cloud CI passed 7 production and 3 local exercise checks. Reviewed 27 rendered screenshots covering both themes and mobile navigation. See [CI run and evidence](https://github.com/akshatpro9494-wq/Project-ReliefGrid/actions/runs/47485879399) |
 | Firestore emulator verification | PASS | Missing settings denied writes. With an explicit flag, only the request owner could create and read the record |
 | Live Google Sign-In, Firestore writes and Storage | EXTERNALLY BLOCKED | Existing Firebase project and access are required for authenticated verification |
-| Mobile performance and accessibility scores | NOT MEASURED | The refactor reduced the initial JS entry from 281.62 to approximately 106 kB gzip in local production builds. This is a bundle measurement |
-| Public deployment | PENDING | Confirm deployed Firebase rules and complete authenticated Cloudflare delivery |
+| Mobile performance and accessibility scores | PASS for measured homepage targets | Lighthouse in local workerd on cloud CI recorded 96 performance, 100 accessibility, 940 ms LCP and 0.0007 CLS on revision `6198c13`. Initial JS was approximately 106 kB gzip. Field INP is unmeasured |
+| Public deployment | EXTERNALLY BLOCKED | The connected Cloudflare account had no Worker, Workers subdomain or build token. Confirm or deploy the source Firestore rules to the existing named Firebase database before public release |
 
 ## Remaining release work
 
 - Verify or deploy the committed Firestore rules to the existing named Firebase database before making the app public. Keep every operation disabled until an authorized organization enables it.
 - Use Cloudflare Workers Builds to connect the repository and deploy the verified production commit as the Worker named `reliefgrid`. The account initially had no Workers subdomain. Prefer `rg` if available when provisioning the first subdomain.
 - Enter the actual Workers hostname in Firebase Console → Authentication → Settings → Authorized domains. Verify Google sign-in, session restoration, authenticated persistence, storage permissions, deployed revision, runtime logs and public routes.
-- Baseline live coverage remains limited for private inventory, consignment and governance workflows. The complete local exercise data is intentionally absent in production. Citizen photos remain local in the exercise flow pending an authorized and verified live Storage integration. Section search is implemented. Authorized record search, complete Hindi coverage, physical camera checks, public Lighthouse results and comprehensive visual validation are still pending.
+- Baseline live coverage remains limited for private inventory, consignment and governance workflows. The complete local exercise data is intentionally absent in production. Citizen photos remain local in the exercise flow pending an authorized and verified live Storage integration. Section search is implemented. Authorized record search, complete Hindi coverage, physical camera checks, live Lighthouse and real-user metrics are still pending.
