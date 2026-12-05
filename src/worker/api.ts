@@ -18,9 +18,9 @@ import { AtomicReservationStore } from '../domain/inventory';
 import { allocationRecommendRequestSchema } from '../domain/schemas';
 import {
   buildSimulationDataset,
-  DEFAULT_LIVE_SETTINGS,
   runAlgorithmicBenchmark,
 } from '../domain/simulation';
+import { DEFAULT_LIVE_SETTINGS } from '../domain/workspace';
 import { evaluateVolunteerEligibility } from '../domain/volunteers';
 import {
   extractBearerToken,
@@ -443,7 +443,7 @@ export async function handleApiRequest(
     }
 
     // ── POST /api/v1/allocations/simulate-concurrency ─────────────────────────
-    if (pathname === '/api/v1/allocations/simulate-concurrency') {
+    if (pathname === '/api/v1/allocations/simulate-concurrency' && env.APP_ENV !== 'production') {
       if (method === 'OPTIONS') return handlePreflight(request, env, 'POST, OPTIONS');
       if (method !== 'POST') return methodNotAllowed(request, env, 'POST, OPTIONS');
 
@@ -629,7 +629,7 @@ export async function handleApiRequest(
     }
 
     // ── GET /api/v1/benchmark (Reproducible 3-Scenario Benchmark) ─────────────
-    if (pathname === '/api/v1/benchmark') {
+    if (pathname === '/api/v1/benchmark' && env.APP_ENV !== 'production') {
       if (method === 'OPTIONS') return handlePreflight(request, env, 'GET, OPTIONS');
       if (method !== 'GET') return methodNotAllowed(request, env, 'GET, OPTIONS');
 

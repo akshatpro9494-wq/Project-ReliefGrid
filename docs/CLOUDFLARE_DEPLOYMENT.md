@@ -11,10 +11,10 @@ Firebase Authentication, Cloud Firestore (`nimble-groove-w5v9p` / database `ai-s
 - **Target product:** Cloudflare Workers with Static Assets (replaces deprecated Vercel hosting; `vercel.json` removed).
 - **Wrangler config:** `/wrangler.jsonc` (`compatibility_date: "2026-12-01"`, zero `nodejs_compat` required).
 - **Routing contract:**
-  - `run_worker_first: ["/api/*"]` routes all `/api/*` requests directly to `src/worker/index.ts`. Unknown `/api/*` paths always return `404` JSON (`application/json`), never SPA HTML.
+  - `run_worker_first: ["/api", "/api/*"]` routes all `/api/*` requests directly to `src/worker/index.ts`. Unknown `/api/*` paths always return `404` JSON (`application/json`), never SPA HTML.
   - `not_found_handling: "single-page-application"` serves `dist/index.html` with HTTP `200` for deep-linked React SPA routes (`/`, `/map`, `/citizen`, `/volunteer`, `/ngo`, `/supplier`, `/admin`).
   - `public/_headers` attaches security headers (`CSP`, `HSTS`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `COOP: same-origin-allow-popups`) and cache headers (`/sw.js` `no-cache, no-store, must-revalidate`, `/index.html` `no-cache, must-revalidate`, `/assets/*` `immutable`).
-  - For standalone production outside an embedded preview iframe, add `frame-ancestors 'none'` to the CSP rule in `public/_headers`.
+  - Standalone delivery uses CSP `frame-ancestors 'none'`.
 
 ---
 
@@ -22,7 +22,7 @@ Firebase Authentication, Cloud Firestore (`nimble-groove-w5v9p` / database `ai-s
 
 ```bash
 # Install dependencies (Node.js 22 recommended)
-npm install
+npm ci
 
 # Run AI Studio / Express thin dev adapter (port 3000) — calls exact same src/worker/api.ts
 npm run dev
@@ -35,6 +35,9 @@ npm run lint
 npm run lint:rules
 npm run test:all
 npm run cf:check
+npx playwright install chromium
+npm run test:browser
+npx --yes --package firebase-tools@15.38.1 firebase emulators:exec --only firestore --project demo-reliefgrid 'npm run test:rules'
 ```
 
 Optional local secrets belong strictly in `.dev.vars` (gitignored; copy from `.dev.vars.example`).
@@ -81,6 +84,7 @@ For staging (`reliefgrid-staging`), replace `--env=""` with `--env staging`.
 2. Select the repository once pushed to GitHub.
 3. Configure:
    - **Worker name:** `reliefgrid` (matches `wrangler.jsonc`)
+   - **Production branch:** `main`
    - **Root directory:** `.`
    - **Node.js version:** `22`
    - **Build command:** `npm run build`
@@ -101,7 +105,7 @@ For staging (`reliefgrid-staging`), replace `--env=""` with `--env staging`.
 |---|---|---|---|
 | Static asset requests | Unlimited free | `16` files in `./dist` (largest: `~2.8 MiB` `< 25 MiB`) | Fits Free |
 | Worker bundle size | `3 MiB` gzipped (Free) | `160.93 KiB` gzipped / `948.90 KiB` uncompressed | Fits Free |
-| Daily Worker API requests | `100,000 req/day` | API-only (`run_worker_first: ["/api/*"]`) | Fits Free (pilot) |
+| Daily Worker API requests | `100,000 req/day` | API-only (`run_worker_first: ["/api", "/api/*"]`) | Fits Free (pilot) |
 | External subrequests/req | `50` | `1–3` (JWKS cached by `Cache-Control`, single REST call) | Fits Free |
 | CPU time / invocation | `10 ms` (Free) / up to `30s+` (Paid `$5/mo`) | `ALG-003`: **0–2 ms**; `ALG-004` cold `SIM-BENCH-01`: **15 ms**; combined `/api/v1/benchmark`: **33 ms** | **Caveat** — see below |
 

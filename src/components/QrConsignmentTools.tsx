@@ -156,11 +156,11 @@ export function QrConsignmentModal({ mode, consignment, onClose, onDetectedToken
       aria-label={mode === 'generate' ? 'Consignment QR Label' : 'Scan Consignment QR'}
       className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
     >
-      <div className="bg-[#1B2C3B] border border-[#F2F5F7]/15 rounded-lg max-w-md w-full p-5 space-y-4">
+      <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md max-w-md w-full p-5 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <QrCode className="w-4 h-4 text-[#F4B942]" />
-            <h2 className="font-display font-semibold text-base text-[#F2F5F7]">
+            <QrCode className="w-4 h-4 text-[var(--field-amber)]" />
+            <h2 className="font-display font-semibold text-base text-[var(--field-ink)]">
               {mode === 'generate' ? 'Opaque Consignment QR Label' : 'Scan / Verify Consignment QR'}
             </h2>
           </div>
@@ -171,7 +171,7 @@ export function QrConsignmentModal({ mode, consignment, onClose, onDetectedToken
               onClose();
             }}
             aria-label="Close QR dialog"
-            className="p-1 rounded text-[#B6C3CE] hover:bg-[#25394A] cursor-pointer"
+            className="p-1 rounded text-[var(--field-muted)] hover:bg-[var(--field-active)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -179,7 +179,7 @@ export function QrConsignmentModal({ mode, consignment, onClose, onDetectedToken
 
         {mode === 'generate' && consignment ? (
           <div className="space-y-4 text-center">
-            <div className="bg-[#F2F5F7] rounded-lg p-4 inline-block mx-auto">
+            <div className="bg-[var(--field-surface)] rounded-md p-4 inline-block mx-auto">
               {qrDataUrl ? (
                 <img
                   src={qrDataUrl}
@@ -192,13 +192,13 @@ export function QrConsignmentModal({ mode, consignment, onClose, onDetectedToken
                 </div>
               )}
             </div>
-            <div className="text-left bg-[#101C28] rounded-md p-3 space-y-1 text-xs border border-[#F2F5F7]/10">
-              <p className="font-mono text-[#F4B942] break-all">{consignment.qrToken}</p>
-              <p className="text-[#F2F5F7]">
+            <div className="text-left bg-[var(--field-bg)] rounded-md p-3 space-y-1 text-xs border border-[var(--field-border)]">
+              <p className="font-mono text-[var(--field-amber)] break-all">{consignment.qrToken}</p>
+              <p className="text-[var(--field-ink)]">
                 {consignment.consignmentId} · {consignment.dispatchedQty} {consignment.baseUnit}
               </p>
-              <p className="text-[#B6C3CE]">Destination: {consignment.destinationName}</p>
-              <p className="text-[11px] text-[#32B88A]">
+              <p className="text-[var(--field-muted)]">Destination: {consignment.destinationName}</p>
+              <p className="text-[11px] text-[var(--field-success)]">
                 Zero PII encoded — resolves strictly via authenticated role lookup.
               </p>
             </div>
@@ -215,7 +215,7 @@ export function QrConsignmentModal({ mode, consignment, onClose, onDetectedToken
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="bg-[#101C28] border border-[#F2F5F7]/10 rounded-lg overflow-hidden">
+            <div className="bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md overflow-hidden">
               {cameraActive ? (
                 <div className="relative">
                   <video ref={videoRef} playsInline muted className="w-full h-52 object-cover" />
@@ -223,16 +223,16 @@ export function QrConsignmentModal({ mode, consignment, onClose, onDetectedToken
                   <button
                     type="button"
                     onClick={stopCamera}
-                    className="absolute bottom-2 right-2 px-2.5 py-1 rounded bg-[#101C28]/90 text-xs text-[#F2F5F7] border border-[#F2F5F7]/20 cursor-pointer"
+                    className="absolute bottom-2 right-2 px-2.5 py-1 rounded bg-[var(--field-bg)] text-xs text-[var(--field-ink)] border border-[var(--field-border)] cursor-pointer"
                   >
                     Stop camera
                   </button>
                 </div>
               ) : (
                 <div className="p-5 flex flex-col items-center gap-3 text-center">
-                  <Camera className="w-7 h-7 text-[#B6C3CE]" />
-                  <p className="text-xs text-[#B6C3CE]">
-                    Use rear camera or webcam to scan an opaque <span className="font-mono text-[#F2F5F7]">rgc_</span> label.
+                  <Camera className="w-7 h-7 text-[var(--field-muted)]" />
+                  <p className="text-xs text-[var(--field-muted)]">
+                    Use rear camera or webcam to scan an opaque <span className="font-mono text-[var(--field-ink)]">rgc_</span> label.
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
@@ -243,7 +243,7 @@ export function QrConsignmentModal({ mode, consignment, onClose, onDetectedToken
                       <Camera className="w-3.5 h-3.5" />
                       Start Camera
                     </button>
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#F2F5F7]/20 text-xs text-[#F2F5F7] hover:bg-[#25394A] cursor-pointer">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[var(--field-border)] text-xs text-[var(--field-ink)] hover:bg-[var(--field-active)] cursor-pointer">
                       <Upload className="w-3.5 h-3.5" />
                       Decode Image
                       <input
@@ -261,11 +261,11 @@ export function QrConsignmentModal({ mode, consignment, onClose, onDetectedToken
               )}
             </div>
 
-            {cameraError && <p className="text-xs text-[#F4B942] leading-snug">{cameraError}</p>}
-            {scanHint && <p className="text-xs text-[#E56860] leading-snug">{scanHint}</p>}
+            {cameraError && <p className="text-xs text-[var(--field-amber)] leading-snug">{cameraError}</p>}
+            {scanHint && <p className="text-xs text-[var(--field-danger)] leading-snug">{scanHint}</p>}
 
             <form onSubmit={handleManualSubmit} className="space-y-2">
-              <label htmlFor="manual-qr-code" className="block text-xs font-medium text-[#B6C3CE]">
+              <label htmlFor="manual-qr-code" className="block text-xs font-medium text-[var(--field-muted)]">
                 Manual identifier fallback
               </label>
               <div className="flex gap-2">
@@ -275,11 +275,11 @@ export function QrConsignmentModal({ mode, consignment, onClose, onDetectedToken
                   value={manualInput}
                   onChange={(e) => setManualInput(e.target.value)}
                   placeholder="rgc_... or sim_cns_01"
-                  className="flex-1 bg-[#101C28] border border-[#F2F5F7]/15 rounded-md px-3 py-2 text-xs font-mono text-[#F2F5F7] placeholder:text-[#B6C3CE]/50"
+                  className="flex-1 bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-xs font-mono text-[var(--field-ink)] placeholder:text-[var(--field-muted)]"
                 />
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[#25394A] border border-[#F2F5F7]/15 text-xs font-medium text-[#F2F5F7] hover:bg-[#2F475C] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[var(--field-active)] border border-[var(--field-border)] text-xs font-medium text-[var(--field-ink)] hover:bg-[var(--field-inset)] cursor-pointer"
                 >
                   <Search className="w-3.5 h-3.5" />
                   Lookup

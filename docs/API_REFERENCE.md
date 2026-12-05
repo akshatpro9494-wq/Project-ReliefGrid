@@ -8,10 +8,10 @@ All API endpoints are implemented once in `src/worker/api.ts` using pure Web Sta
 | `GET` | `/api/v1/public/catalog` | Public | Standard 11-category resource taxonomy, canonical units, and `ALG-002` conversion factors. |
 | `GET` | `/api/v1/auth/verify` | Bearer JWT | Verifies Firebase ID token using Web Crypto `RS256` against Google JWKS (`401 AUTH_REQUIRED` / `401 INVALID_TOKEN` on failure). |
 | `POST` | `/api/v1/allocations/recommend` | Public/Auth* | Advisory-only `ALG-003` (`baseline_heuristic`) or `ALG-004` (`min_cost_equity`) solver. Capped by `MAX_SOLVER_ITEMS` (`120` → `413`). Returns `runtimeMetrics.elapsedMs` and `withinFreePlanCpuBudget`. |
-| `POST` | `/api/v1/allocations/simulate-concurrency` | Public/Auth* | Deterministic atomic reservation stress test (supports canonical `300+500` vs `500` and `50×20` batches). |
+| `POST` | `/api/v1/allocations/simulate-concurrency` | Local verification only | Deterministic atomic reservation stress test (supports canonical `300+500` vs `500` and `50×20` batches). |
 | `POST` | `/api/v1/duplicates/score` | Public/Auth* | `ALG-006` deterministic duplicate request similarity scorer (human review required; never auto-deletes). |
 | `POST` | `/api/v1/volunteers/match` | Public/Auth* | `ALG-005` deterministic volunteer-to-task scorer enforcing hard blocks on hazardous/medical/rescue self-assignment. |
-| `GET` | `/api/v1/benchmark` | Public | Executes 3 deterministic benchmark scenarios (`SIM-BENCH-01..03`). Note: combined run measured `33 ms` in local `workerd` (exceeds `10 ms` Free Plan CPU ceiling). |
+| `GET` | `/api/v1/benchmark` | Local verification only | Executes 3 deterministic benchmark scenarios (`SIM-BENCH-01..03`). Note: combined run measured `33 ms` in local `workerd` (exceeds `10 ms` Free Plan CPU ceiling). |
 | `POST` | `/api/v1/interop/export` | Public/Auth* | Generates CSV, UN OCHA 3W/4W CSV, GeoJSON (sensitive shelters stripped), or JSON exports. |
 | `POST` | `/api/v1/ai/assist` | Policy-gated | Disabled by default (`AI_PROVIDER="none"` → `503 AI_DISABLED_BY_POLICY`). |
 | `POST` | `/api/v1/maintenance/cron` | `CRON_SECRET` | Constant-time SHA-256 `x-cron-secret` / Bearer header check (`503` if unconfigured, `401` on mismatch). |

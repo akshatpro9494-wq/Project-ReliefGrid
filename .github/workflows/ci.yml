@@ -22,9 +22,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: TypeScript typecheck
         run: npm run lint
@@ -43,7 +44,7 @@ jobs:
 
       - name: Secret leakage check on frontend dist/
         run: |
-          if grep -rnE "FIREBASE_SERVICE_ACCOUNT_JSON|BEGIN PRIVATE KEY|CRON_SECRET|GEMINI_API_KEY|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|\"type\"\\s*:\\s*\"service_account\"" dist/ --exclude-dir=aistudio; then
+          if grep -rnE "FIREBASE_SERVICE_ACCOUNT_JSON|BEGIN PRIVATE KEY|CRON_SECRET|GEMINI_API_KEY|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|\"type\"\\s*:\\s*\"service_account\"" dist/; then
             echo "ERROR: Server secret marker detected in frontend dist/ bundle!"
             exit 1
           fi
@@ -51,7 +52,27 @@ jobs:
       - name: Wrangler deployment dry run (no production deploy)
         run: npx wrangler deploy --dry-run --env="" --outdir .wrangler/dry-run
 
-  # Production deployment is intentionally disabled during P1.5.
+      - name: Install headless Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Production browser checks in workerd
+        run: npm run test:browser
+
+      - name: Local simulation workflow checks
+        run: npm run test:browser
+        env:
+          RELIEFGRID_BROWSER_SIMULATION: '1'
+
+      - name: Setup Java for Firestore emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Firestore authorization and activation rules
+        run: npx --yes --package firebase-tools@15.38.1 firebase emulators:exec --only firestore --project demo-reliefgrid 'npm run test:rules'
+
+  # Production delivery uses Cloudflare Workers Builds after release approval.
   # To enable later after owner authorization, configure GitHub repository secrets
   # CLOUDFLARE_API_TOKEN (scoped to Workers Scripts:Edit) and CLOUDFLARE_ACCOUNT_ID,
   # or connect the repository directly via Cloudflare Workers Git Integration.

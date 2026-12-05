@@ -69,11 +69,11 @@ function getDb(): Promise<IDBPDatabase<ReliefGridDbSchema>> {
   return dbPromise;
 }
 
-export async function loadDraft<T extends Record<string, unknown>>(draftId: string): Promise<T | null> {
+export async function loadDraft<T extends Record<string, unknown>>(draftId: string, ownerUid: string): Promise<T | null> {
   try {
     const db = await getDb();
     const item = await db.get('drafts', draftId);
-    return item ? (item.data as T) : null;
+    return item?.ownerUid === ownerUid ? (item.data as T) : null;
   } catch {
     return null;
   }

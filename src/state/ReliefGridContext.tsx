@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import type { User } from 'firebase/auth';
 import { computeAuthoritativeMetrics, type AuthoritativeMetrics } from '../domain/analytics';
 import { CATALOG_BY_ID } from '../domain/catalog';
 import { coarsenCoordinates, detectDuplicateCandidates, geohashEncode } from '../domain/duplicates';
@@ -26,12 +26,7 @@ import {
   generateOpaqueQrToken,
   generateOpaqueTrackingToken,
 } from '../domain/qr';
-import {
-  buildSimulationDataset,
-  createEmptyLiveDataset,
-  DEFAULT_LIVE_SETTINGS,
-  type WorkspaceDataset,
-} from '../domain/simulation';
+import { createEmptyLiveDataset, type WorkspaceDataset } from '../domain/workspace';
 import { evaluateVolunteerEligibility } from '../domain/volunteers';
 import type {
   AccessibilityStatus,
@@ -60,28 +55,8 @@ import {
   purgePrivateOfflineData,
   upsertOutboxItem,
 } from '../offline/offlineStore';
-import {
-  auth,
-  testFirestoreConnection,
-  type LiveConnectionStatus,
-} from '../services/firebase';
-import {
-  createOrgApplicationLive,
-  ensureUserProfile,
-  executeAtomicReservationLive,
-  loadMyRequestsLive,
-  loadOperationalSettings,
-  loadPublicIncidentsLive,
-  loadPublicReliefCentersLive,
-  saveOperationalSettingsLive,
-  saveVolunteerProfileLive,
-  signInWithGoogle,
-  signOutReliefGrid,
-  submitAssistanceRequestLive,
-  submitPledgeLive,
-  updateUserLanguage,
-  type PersistedUserProfile,
-} from '../services/firestoreOps';
+import type { LiveConnectionStatus } from '../services/firebase';
+import type { PersistedUserProfile } from '../services/firestoreOps';
 
 export interface ApiHealthSnapshot {
   worker?: {
@@ -141,7 +116,7 @@ function parsePortalFromLocation(): PortalId {
 }
 
 function shouldAutoStartSimulation(): boolean {
-  if (typeof window === 'undefined') return false;
+  if (!import.meta.env.DEV || typeof window === 'undefined') return false;
   const params = new URLSearchParams(window.location.search);
   return (
     params.get('sim') === '1' ||
@@ -171,10 +146,12 @@ interface ReliefGridContextValue {
   authUser: User | null;
   profile: PersistedUserProfile | null;
   authLoading: boolean;
+  incidentCoordinator: boolean;
   handleSignIn: () => Promise<void>;
   handleSignOut: () => Promise<void>;
   liveConnection: LiveConnectionStatus | null;
   health: ApiHealthSnapshot | null;
+  publicDataLoading: boolean;
   refreshHealth: (verifyRest?: boolean) => Promise<void>;
   isOnline: boolean;
   simulateOffline: boolean;
@@ -309,16 +286,19 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
     if (typeof window === 'undefined') return 'en';
     return window.localStorage.getItem('rg_lang') === 'hi' ? 'hi' : 'en';
   });
-  const [mode, setMode] = useState<'live' | 'simulation'>(() =>
-    shouldAutoStartSimulation() ? 'simulation' : 'live'
-  );
-  const [liveData, setLiveData] = useState<WorkspaceDataset>(() => createEmptyLiveDataset());
-  const [simData, setSimData] = useState<WorkspaceDataset>(() => buildSimulationDataset());
+  const [mode, setMode] = useState<'live' | 'simulation'>('live');
+  const [liveData, setLiveData] = useState(() => createEmptyLiveDataset());
+  const [simData, setSimData] = useState(() => createEmptyLiveDataset());
 
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<PersistedUserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [coordinatorKey, setCoordinatorKey] = useState<string | null>(null);
+  const incidentId = liveData.incident?.incidentId;
+  const membershipKey = authUser && incidentId ? incidentId + '_' + authUser.uid : null;
+  const incidentCoordinator = membershipKey !== null && membershipKey === coordinatorKey;
   const [liveConnection, setLiveConnection] = useState<LiveConnectionStatus | null>(null);
+  const [publicDataLoading, setPublicDataLoading] = useState(true);
   const [health, setHealth] = useState<ApiHealthSnapshot | null>(null);
 
   const [navigatorOnline, setNavigatorOnline] = useState(() =>
@@ -386,17 +366,22 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Boot connectivity & public live data load
+  // Load public data after the shell renders.
   useEffect(() => {
     void refreshHealth(false);
-    void testFirestoreConnection().then((status) => {
+    void import('../services/firestoreOps').then(async (firestore) => {
+      const status = await firestore.testFirestoreConnection();
       setLiveConnection(status);
       if (status.reachable) {
         void Promise.allSettled([
-          loadOperationalSettings(),
-          loadPublicIncidentsLive(),
-          loadPublicReliefCentersLive(),
+          firestore.loadOperationalSettings(),
+          firestore.loadPublicIncidentsLive(),
+          firestore.loadPublicReliefCentersLive(),
         ]).then(([settingsRes, incRes, ctrRes]) => {
+          setPublicDataLoading(false);
+          if (incRes.status === 'rejected' || ctrRes.status === 'rejected') {
+            setLiveConnection({ ...status, reachable: false });
+          }
           setLiveData((prev) => {
             const incidents = incRes.status === 'fulfilled' ? incRes.value : prev.incidents;
             const centers = ctrRes.status === 'fulfilled' ? ctrRes.value : prev.centers;
@@ -411,51 +396,78 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
             };
           });
         });
+      } else {
+        setPublicDataLoading(false);
       }
+    }).catch(() => {
+      setPublicDataLoading(false);
+      setLiveConnection({ checked: true, reachable: false, offlineDetected: !navigator.onLine, detail: '', checkedAt: new Date().toISOString() });
     });
   }, [refreshHealth]);
 
-  // Firebase Auth listener
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setAuthUser(user);
-      if (user) {
-        try {
-          const p = await ensureUserProfile(user, lang);
-          setProfile(p);
-          const myReqs = await loadMyRequestsLive(user.uid);
-          setLiveData((prev) => ({ ...prev, assistanceRequests: myReqs }));
-        } catch {
-          // Graceful degradation if Firestore rules block or offline
-          setProfile({
-            uid: user.uid,
-            displayName: user.displayName || user.email || 'User',
-            email: user.email ?? undefined,
-            preferredLang: lang,
-            platformRole: 'citizen',
-            status: 'active',
-            isPlatformAdmin: user.email?.toLowerCase() === 'akshatsingore@gmail.com',
-          });
-        }
-      } else {
+    let unsubscribe: (() => void) | undefined;
+    let current = true;
+    let authChange = 0;
+    void import('../services/firestoreOps').then((firestore) => {
+      if (!current) return;
+      unsubscribe = firestore.watchAuth(async (user) => {
+        const change = ++authChange;
+        const isCurrent = () => current && change === authChange;
+        setAuthUser(user);
         setProfile(null);
-      }
-      setAuthLoading(false);
-    });
-    return () => unsub();
+        setCoordinatorKey(null);
+        setOutbox([]);
+        setLiveData((prev) => ({ ...prev, assistanceRequests: [] }));
+        if (!user) {
+          setAuthLoading(false);
+          return;
+        }
+        setAuthLoading(true);
+        try {
+          const profile = await firestore.ensureUserProfile(user, lang);
+          if (!isCurrent()) return;
+          setProfile(profile);
+          const requests = await firestore.loadMyRequestsLive(user.uid);
+          if (isCurrent()) setLiveData((prev) => ({ ...prev, assistanceRequests: requests }));
+        } catch {
+          // Protected workspaces stay unavailable until the account's authorization is known.
+        } finally {
+          if (isCurrent()) setAuthLoading(false);
+        }
+      });
+    }).catch(() => { if (current) setAuthLoading(false); });
+    return () => {
+      current = false;
+      unsubscribe?.();
+    };
+    // The subscription must survive language changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!authUser || !incidentId) return;
+    let current = true;
+    void import('../services/firestoreOps').then((firestore) => firestore.hasCoordinatorMembership(incidentId, authUser.uid))
+      .then((allowed) => { if (current) setCoordinatorKey(allowed ? membershipKey : null); })
+      .catch(() => { if (current) setCoordinatorKey(null); });
+    return () => { current = false; };
+  }, [authUser, incidentId, membershipKey]);
 
   // Load IndexedDB outbox items (merged with simulation seed outbox in sim mode)
   useEffect(() => {
     const owner = mode === 'simulation' ? 'sim_user' : authUser?.uid ?? 'anon_local';
+    let current = true;
+    setOutbox([]);
     void listOutboxItems(owner).then((rows) => {
+      if (!current) return;
       if (mode === 'simulation' && rows.length === 0) {
         setOutbox(simData.seedOutbox);
       } else {
         setOutbox(rows);
       }
     });
+    return () => { current = false; };
   }, [mode, authUser?.uid, simData.seedOutbox]);
 
   const setLang = useCallback(
@@ -466,13 +478,16 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
         document.documentElement.lang = next;
       }
       if (authUser && mode === 'live') {
-        void updateUserLanguage(authUser.uid, next).catch(() => undefined);
+        void import('../services/firestoreOps').then((firestore) => firestore.updateUserLanguage(authUser.uid, next)).catch(() => undefined);
       }
     },
     [authUser, mode]
   );
 
-  const enterSimulation = useCallback(() => {
+  const enterSimulation = useCallback(async () => {
+    if (!import.meta.env.DEV) return;
+    const { buildSimulationDataset } = await import('../domain/simulation');
+    setSimData(buildSimulationDataset());
     setMode('simulation');
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
@@ -481,6 +496,10 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
     }
     notify('Entered isolated Simulation Sandbox (SIM-2026-KAVERI-FLOOD). No live Firestore writes.', 'amber');
   }, [notify]);
+
+  useEffect(() => {
+    if (import.meta.env.DEV && shouldAutoStartSimulation()) void enterSimulation();
+  }, [enterSimulation]);
 
   const exitSimulation = useCallback(() => {
     setMode('live');
@@ -493,7 +512,9 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
     notify('Returned to Live Firebase mode.', 'emerald');
   }, [notify]);
 
-  const resetSimulation = useCallback(() => {
+  const resetSimulation = useCallback(async () => {
+    if (!import.meta.env.DEV) return;
+    const { buildSimulationDataset } = await import('../domain/simulation');
     const fresh = buildSimulationDataset();
     setSimData(fresh);
     setOutbox(fresh.seedOutbox);
@@ -502,18 +523,17 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
 
   const handleSignIn = useCallback(async () => {
     try {
-      await signInWithGoogle();
-      notify('Signed in with Google via Firebase Authentication.', 'emerald');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign-in cancelled or blocked.';
-      notify(`Sign-in error: ${msg.slice(0, 120)}`, 'red');
+      await (await import('../services/firestoreOps')).signInWithGoogle();
+      notify(lang === 'hi' ? 'आप साइन इन हैं।' : 'Signed in.', 'emerald');
+    } catch {
+      notify(lang === 'hi' ? 'साइन इन पूरा नहीं हुआ। फिर कोशिश करें।' : 'Sign-in could not be completed. Please try again.', 'red');
     }
-  }, [notify]);
+  }, [lang, notify]);
 
   const handleSignOut = useCallback(async () => {
     const uid = authUser?.uid;
     try {
-      await signOutReliefGrid();
+      await (await import('../services/firestoreOps')).signOutReliefGrid();
       if (uid) await purgePrivateOfflineData(uid);
       setLiveData((prev) => ({ ...prev, assistanceRequests: [] }));
       notify('Signed out and wiped private offline caches from this device.', 'emerald');
@@ -606,7 +626,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
       try {
         if (item.type === 'citizen_request' && item.payload?.request) {
           const reqObj = item.payload.request as AssistanceRequest;
-          await submitAssistanceRequestLive(reqObj);
+          await (await import('../services/firestoreOps')).submitAssistanceRequestLive(reqObj);
         }
         const accepted: OfflineOutboxItem = {
           ...item,
@@ -768,7 +788,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
       return { queuedOffline: false, trackingToken, requestId, duplicateFlagged: dups.length > 0 };
     }
 
-    await submitAssistanceRequestLive(reqObj);
+    await (await import('../services/firestoreOps')).submitAssistanceRequestLive(reqObj);
     setLiveData((prev) => ({
       ...prev,
       assistanceRequests: [reqObj, ...prev.assistanceRequests],
@@ -793,7 +813,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
   const submitOrgApplication: ReliefGridContextValue['submitOrgApplication'] = async (input) => {
     const nowIso = new Date().toISOString();
     if (mode === 'live') {
-      const appId = await createOrgApplicationLive(input);
+      const appId = await (await import('../services/firestoreOps')).createOrgApplicationLive(input);
       setLiveData((prev) => ({
         ...prev,
         orgApplications: [
@@ -1119,7 +1139,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
     const nowIso = new Date().toISOString();
     const pledgeId = `plg_${Date.now().toString(36)}`;
     if (mode === 'live') {
-      await submitPledgeLive({
+      await (await import('../services/firestoreOps')).submitPledgeLive({
         pledgeId,
         incidentId: input.incidentId,
         resourceId: input.resourceId,
@@ -1131,14 +1151,14 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
         logisticsMode: input.logisticsMode,
         pickupLocation: input.pickupLocation,
       });
-      notify('Physical pledge submitted to Cloud Firestore (isolated from unmet demand U).', 'emerald');
+      notify(lang === 'hi' ? 'सामग्री का प्रस्ताव भेज दिया गया।' : 'Supply offer submitted.', 'emerald');
       return;
     }
 
     const newPledge: Pledge = {
       pledgeId,
       supplierUid: 'sim_supplier_user',
-      supplierName: 'Deccan Relief Logistics (Sim)',
+      supplierName: 'Exercise supplier',
       incidentId: input.incidentId,
       resourceId: input.resourceId,
       offeredQty: input.offeredQty,
@@ -1217,7 +1237,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
       if (input.sourceType !== 'inventory_batch') {
         return { ok: false, status: 'UNSUPPORTED', reservedQty: 0, message: 'Live transaction requires inventory batch.' };
       }
-      const res = await executeAtomicReservationLive({
+      const res = await (await import('../services/firestoreOps')).executeAtomicReservationLive({
         idempotencyKey: input.idempotencyKey,
         allocationId: input.allocationId ?? `alc_${Date.now().toString(36)}`,
         incidentId: dataset.incident?.incidentId ?? '',
@@ -1246,7 +1266,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
     const outcome = await store.approveAndReserve({
       idempotencyKey: input.idempotencyKey,
       allocationId,
-      incidentId: simData.incident?.incidentId ?? 'SIM-2026-KAVERI-FLOOD',
+      incidentId: simData.incident?.incidentId ?? '',
       requirementId: input.requirementId,
       sourceType: input.sourceType,
       sourceId: input.sourceId,
@@ -1284,7 +1304,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
         : [
             {
               allocationId,
-              incidentId: prev.incident?.incidentId ?? 'SIM-2026-KAVERI-FLOOD',
+              incidentId: prev.incident?.incidentId ?? '',
               requirementId: input.requirementId,
               zoneId: req?.zoneId ?? '',
               resourceId: req?.resourceId ?? '',
@@ -1583,7 +1603,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
   // ── Volunteers (ALG-005 hard safety gates) ──────────────────────────────────
   const saveVolunteerProfile: ReliefGridContextValue['saveVolunteerProfile'] = async (input) => {
     if (mode === 'live') {
-      await saveVolunteerProfileLive(input);
+      await (await import('../services/firestoreOps')).saveVolunteerProfileLive(input);
       notify('Volunteer profile saved to Cloud Firestore.', 'emerald');
       return;
     }
@@ -1755,7 +1775,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
     reason
   ) => {
     if (mode === 'live') {
-      await saveOperationalSettingsLive(next, reason);
+      await (await import('../services/firestoreOps')).saveOperationalSettingsLive(next, reason);
       setLiveData((prev) => ({
         ...prev,
         settings: { ...next, updatedAt: new Date().toISOString() },
@@ -1810,9 +1830,11 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
         authUser,
         profile,
         authLoading,
+        incidentCoordinator,
         handleSignIn,
         handleSignOut,
         liveConnection,
+        publicDataLoading,
         health,
         refreshHealth,
         isOnline,

@@ -20,11 +20,11 @@ interface StatusTextProps {
 }
 
 const TONE_CLASSES: Record<StatusTone, string> = {
-  emerald: 'text-[#32B88A]',
-  amber: 'text-[#F4B942]',
-  red: 'text-[#E56860]',
-  slate: 'text-[#B6C3CE]',
-  sky: 'text-[#7DD3FC]',
+  emerald: 'text-[var(--field-success)]',
+  amber: 'text-[var(--field-amber)]',
+  red: 'text-[var(--field-danger)]',
+  slate: 'text-[var(--field-muted)]',
+  sky: 'text-[var(--field-muted)]',
 };
 
 /**
@@ -54,7 +54,7 @@ export function StatusText({ label, tone = 'slate', icon = 'clock', className = 
     <span
       className={`inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap ${TONE_CLASSES[tone]} ${className}`}
     >
-      <IconComp className={`w-3.5 h-3.5 shrink-0 ${icon === 'sync' ? 'animate-spin' : ''}`} />
+      <IconComp aria-hidden="true" className={`w-3.5 h-3.5 shrink-0 ${icon === 'sync' ? 'animate-spin' : ''}`} />
       <span>{label}</span>
     </span>
   );

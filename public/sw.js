@@ -1,8 +1,9 @@
-const CACHE_NAME = 'reliefgrid-shell-v2';
-const PUBLIC_API_CACHE = 'reliefgrid-public-v2';
+const CACHE_NAME = 'reliefgrid-shell-v3';
+const PUBLIC_API_CACHE = 'reliefgrid-public-v3';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
+  '/appearance.js',
   '/manifest.webmanifest',
   '/icon.svg',
   '/pwa-192x192.png',
@@ -13,6 +14,7 @@ const SHELL_ASSETS = [
 // Sensitive routes explicitly excluded from Service Worker caching (OFF-001)
 const EXCLUDED_PATTERNS = [
   /\/api\/v1\/admin\//,
+  /\/api\/v1\/allocations\//,
   /\/api\/v1\/auth\//,
   /\/api\/v1\/maintenance\//,
   /\/api\/v1\/requests\/track/,

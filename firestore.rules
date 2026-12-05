@@ -77,7 +77,7 @@ service cloud.firestore {
       return isIncidentRole(incidentId, ['incident_coordinator', 'verifier', 'logistics_observer', 'responder']);
     }
     function isOpsActive(flagName) {
-      return !exists(/databases/$(database)/documents/operationalSettings/global) || (
+      return exists(/databases/$(database)/documents/operationalSettings/global) && (
         get(/databases/$(database)/documents/operationalSettings/global).data.emergencySuspension == false
         && get(/databases/$(database)/documents/operationalSettings/global).data[flagName] == true
       );

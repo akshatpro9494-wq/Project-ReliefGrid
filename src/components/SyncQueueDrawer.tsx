@@ -35,6 +35,7 @@ function syncMeta(state: SyncState): {
 export function SyncQueueDrawer() {
   const {
     lang,
+    mode,
     syncDrawerOpen,
     setSyncDrawerOpen,
     isOnline,
@@ -75,13 +76,13 @@ export function SyncQueueDrawer() {
       aria-label={t(lang, 'syncQueue')}
       className="fixed inset-0 z-50 bg-black/60 flex justify-end"
     >
-      <div className="w-full max-w-md bg-[#101C28] border-l border-[#F2F5F7]/15 h-full flex flex-col">
-        <div className="px-5 py-4 border-b border-[#F2F5F7]/12 flex items-center justify-between">
+      <div className="w-full max-w-md bg-[var(--field-bg)] border-l border-[var(--field-border)] h-full flex flex-col">
+        <div className="px-5 py-4 border-b border-[var(--field-border)] flex items-center justify-between">
           <div>
-            <h2 className="font-display font-semibold text-base text-[#F2F5F7]">
+            <h2 className="font-display font-semibold text-base text-[var(--field-ink)]">
               {t(lang, 'syncQueue')}
             </h2>
-            <p className="text-xs text-[#B6C3CE] mt-0.5 tabular-nums">
+            <p className="text-xs text-[var(--field-muted)] mt-0.5 tabular-nums">
               {outbox.length} queued records · {pendingTotal} pending action
             </p>
           </div>
@@ -89,47 +90,47 @@ export function SyncQueueDrawer() {
             type="button"
             onClick={() => setSyncDrawerOpen(false)}
             aria-label="Close sync queue"
-            className="p-1.5 rounded-md text-[#B6C3CE] hover:bg-[#25394A] cursor-pointer"
+            className="p-1.5 rounded-md text-[var(--field-muted)] hover:bg-[var(--field-active)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Network & Field Test Switch */}
-        <div className="px-5 py-3 bg-[#1B2C3B]/70 border-b border-[#F2F5F7]/12 flex items-center justify-between gap-3">
+        <div className="px-5 py-3 bg-[var(--field-surface)] border-b border-[var(--field-border)] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs">
             {isOnline ? (
-              <Wifi className="w-4 h-4 text-[#32B88A]" />
+              <Wifi className="w-4 h-4 text-[var(--field-success)]" />
             ) : (
-              <CloudOff className="w-4 h-4 text-[#F4B942]" />
+              <CloudOff className="w-4 h-4 text-[var(--field-amber)]" />
             )}
-            <span className="font-medium text-[#F2F5F7]">
+            <span className="font-medium text-[var(--field-ink)]">
               {isOnline ? t(lang, 'online') : t(lang, 'offline')}
             </span>
           </div>
-          <label className="inline-flex items-center gap-2 text-xs text-[#B6C3CE] cursor-pointer">
+          {import.meta.env.DEV && mode === 'simulation' && <label className="inline-flex items-center gap-2 text-xs text-[var(--field-muted)] cursor-pointer">
             <input
               type="checkbox"
               checked={simulateOffline}
               onChange={(e) => setSimulateOffline(e.target.checked)}
-              className="rounded border-[#F2F5F7]/30 accent-[#F4B942]"
+              className="rounded border-[var(--field-border)] accent-[#F4B942]"
             />
             <span>Simulate offline</span>
-          </label>
+          </label>}
         </div>
 
         {/* 7-State Compact Summary */}
-        <div className="px-5 py-2.5 border-b border-[#F2F5F7]/10 grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-[#B6C3CE] tabular-nums">
+        <div className="px-5 py-2.5 border-b border-[var(--field-border)] grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-[var(--field-muted)] tabular-nums">
           {(Object.keys(SYNC_STATE_LABELS) as SyncState[]).map((st) => (
             <div key={st} className="flex items-center justify-between">
               <span className="truncate">{SYNC_STATE_LABELS[st][lang]}</span>
-              <span className="font-mono text-[#F2F5F7]">{counts[st]}</span>
+              <span className="font-mono text-[var(--field-ink)]">{counts[st]}</span>
             </div>
           ))}
         </div>
 
         {/* Action Bar */}
-        <div className="px-5 py-3 border-b border-[#F2F5F7]/10 flex items-center justify-between gap-2">
+        <div className="px-5 py-3 border-b border-[var(--field-border)] flex items-center justify-between gap-2">
           <button
             type="button"
             disabled={!isOnline || outbox.every((o) => o.syncState === 'server_accepted')}
@@ -139,14 +140,14 @@ export function SyncQueueDrawer() {
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Sync Pending Now</span>
           </button>
-          <span className="text-[11px] text-[#B6C3CE]">IndexedDB · Idempotent keys</span>
+          <span className="text-[11px] text-[var(--field-muted)]">IndexedDB · Idempotent keys</span>
         </div>
 
         {/* Outbox Items */}
-        <div className="flex-1 overflow-y-auto cc-scroll p-5 space-y-3">
+        <div className="flex-1 overflow-y-auto field-scroll p-5 space-y-3">
           {outbox.length === 0 ? (
-            <div className="py-12 text-center text-sm text-[#B6C3CE]">
-              <CheckCircle2 className="w-7 h-7 text-[#32B88A] mx-auto mb-2 opacity-80" />
+            <div className="py-12 text-center text-sm text-[var(--field-muted)]">
+              <CheckCircle2 className="w-7 h-7 text-[var(--field-success)] mx-auto mb-2 opacity-80" />
               No offline records in queue.
             </div>
           ) : (
@@ -155,12 +156,12 @@ export function SyncQueueDrawer() {
               return (
                 <div
                   key={item.opId}
-                  className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-3.5 space-y-2"
+                  className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-3.5 space-y-2"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-[#F2F5F7] truncate">{item.label}</p>
-                      <p className="text-[11px] font-mono text-[#B6C3CE] mt-0.5 truncate">
+                      <p className="text-sm font-medium text-[var(--field-ink)] truncate">{item.label}</p>
+                      <p className="text-[11px] font-mono text-[var(--field-muted)] mt-0.5 truncate">
                         {item.type} · key {item.idempotencyKey.slice(0, 14)}…
                       </p>
                     </div>
@@ -172,27 +173,27 @@ export function SyncQueueDrawer() {
                   </div>
 
                   {item.attachmentName && (
-                    <p className="text-[11px] text-[#32B88A]">
+                    <p className="text-[11px] text-[var(--field-success)]">
                       EXIF-stripped attachment: {item.attachmentName}
                     </p>
                   )}
 
                   {item.lastError && (
-                    <p className="text-xs text-[#E56860] leading-snug">{item.lastError}</p>
+                    <p className="text-xs text-[var(--field-danger)] leading-snug">{item.lastError}</p>
                   )}
 
                   {item.conflictDetail && (
-                    <div className="bg-[#101C28] border border-[#F4B942]/35 rounded p-2.5 text-xs space-y-2">
-                      <div className="flex items-center gap-1.5 text-[#F4B942] font-medium">
+                    <div className="bg-[var(--field-bg)] border border-[var(--field-amber)] rounded p-2.5 text-xs space-y-2">
+                      <div className="flex items-center gap-1.5 text-[var(--field-amber)] font-medium">
                         <AlertTriangle className="w-3.5 h-3.5" />
                         <span>Server version conflict</span>
                       </div>
-                      <p className="text-[#B6C3CE] leading-snug">{item.conflictDetail}</p>
+                      <p className="text-[var(--field-muted)] leading-snug">{item.conflictDetail}</p>
                       <div className="flex items-center gap-2 pt-1">
                         <button
                           type="button"
                           onClick={() => void resolveOutboxConflict(item.opId, 'accept_server')}
-                          className="px-2.5 py-1 rounded border border-[#F2F5F7]/20 text-[11px] text-[#F2F5F7] hover:bg-[#25394A] cursor-pointer"
+                          className="px-2.5 py-1 rounded border border-[var(--field-border)] text-[11px] text-[var(--field-ink)] hover:bg-[var(--field-active)] cursor-pointer"
                         >
                           Accept Server & Discard
                         </button>
@@ -207,7 +208,7 @@ export function SyncQueueDrawer() {
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between pt-1 text-[11px] text-[#B6C3CE] tabular-nums">
+                  <div className="flex items-center justify-between pt-1 text-[11px] text-[var(--field-muted)] tabular-nums">
                     <span>
                       Retries: {item.retryCount} · {formatDateTime(item.updatedAt, lang)}
                     </span>
@@ -217,7 +218,7 @@ export function SyncQueueDrawer() {
                           type="button"
                           disabled={!isOnline}
                           onClick={() => void retryOutboxItem(item.opId)}
-                          className="inline-flex items-center gap-1 text-[#F4B942] hover:underline disabled:opacity-40 cursor-pointer"
+                          className="inline-flex items-center gap-1 text-[var(--field-amber)] hover:underline disabled:opacity-40 cursor-pointer"
                           aria-label={`Retry ${item.label}`}
                         >
                           <RotateCcw className="w-3 h-3" />
@@ -227,7 +228,7 @@ export function SyncQueueDrawer() {
                       <button
                         type="button"
                         onClick={() => void discardOutboxItem(item.opId)}
-                        className="inline-flex items-center gap-1 text-[#B6C3CE] hover:text-[#E56860] cursor-pointer"
+                        className="inline-flex items-center gap-1 text-[var(--field-muted)] hover:text-[var(--field-danger)] cursor-pointer"
                         aria-label={`Discard ${item.label}`}
                       >
                         <Trash2 className="w-3 h-3" />
@@ -241,7 +242,7 @@ export function SyncQueueDrawer() {
           )}
         </div>
 
-        <div className="px-5 py-3 border-t border-[#F2F5F7]/10 text-[11px] text-[#B6C3CE]">
+        <div className="px-5 py-3 border-t border-[var(--field-border)] text-[11px] text-[var(--field-muted)]">
           Private drafts, outbox records, and media blobs are automatically purged from this device upon sign-out.
         </div>
       </div>

@@ -14,7 +14,7 @@ import {
 } from 'firebase/firestore';
 import { signInWithPopup, signOut, type User } from 'firebase/auth';
 import { computeUnmetDemand } from '../domain/inventory';
-import { DEFAULT_LIVE_SETTINGS } from '../domain/simulation';
+import { DEFAULT_LIVE_SETTINGS } from '../domain/workspace';
 import type {
   AssistanceRequest,
   Incident,
@@ -120,6 +120,12 @@ export async function ensureUserProfile(user: User, preferredLang: Language = 'e
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function hasCoordinatorMembership(incidentId: string, uid: string): Promise<boolean> {
+  const membership = await getDoc(doc(db, 'incidentMemberships', incidentId + '_' + uid));
+  const data = membership.data();
+  return data?.uid === uid && data.incidentId === incidentId && data.status === 'active' && data.role === 'incident_coordinator';
 }
 
 export async function updateUserLanguage(uid: string, lang: Language): Promise<void> {
@@ -597,3 +603,5 @@ export async function loadMyRequestsLive(uid: string): Promise<AssistanceRequest
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
+
+export { testFirestoreConnection, watchAuth } from './firebase';

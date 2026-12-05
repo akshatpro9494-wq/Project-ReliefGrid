@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, onAuthStateChanged, type Auth, type User } from 'firebase/auth';
 import {
   doc,
   getDocFromServer,
@@ -60,6 +60,10 @@ export const db: Firestore = firebaseConfig.firestoreDatabaseId
   : getFirestore(app);
 
 export const auth: Auth = getAuth(app);
+export function watchAuth(onChange: (user: User | null) => void): () => void {
+  return onAuthStateChanged(auth, onChange);
+}
+
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -68,25 +72,9 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid ?? null,
-      email: auth.currentUser?.email ?? null,
-      emailVerified: auth.currentUser?.emailVerified ?? null,
-      isAnonymous: auth.currentUser?.isAnonymous ?? null,
-      tenantId: auth.currentUser?.tenantId ?? null,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) ?? [],
-    },
-    operationType,
-    path,
-  };
-  console.error('Firestore Error:', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'unknown';
+  if (import.meta.env.DEV) console.error('ReliefGrid data operation failed', operationType, path, code);
+  throw new Error(code === 'permission-denied' ? 'Your account does not have permission for this action.' : 'This action could not be completed. Please try again.');
 }
 
 export interface LiveConnectionStatus {

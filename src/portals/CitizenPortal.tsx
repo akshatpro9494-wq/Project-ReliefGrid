@@ -34,11 +34,15 @@ export function CitizenPortal() {
     authUser,
     isOnline,
     submitCitizenRequest,
+    handleSignIn,
+    setPortal,
     withdrawCitizenRequest,
   } = useReliefGrid();
 
+  const draftOwner = mode === 'simulation' ? 'sim_user' : authUser?.uid ?? 'anon_local';
+  const draftKey = DRAFT_KEY + ':' + draftOwner;
   const [category, setCategory] = useState<ResourceCategory>('drinking_water');
-  const [requestedQty, setRequestedQty] = useState('25');
+  const [requestedQty, setRequestedQty] = useState('');
   const [localityText, setLocalityText] = useState('');
   const [description, setDescription] = useState('');
   const [contactChannel, setContactChannel] = useState('');
@@ -61,28 +65,31 @@ export function CitizenPortal() {
 
   // Restore saved IndexedDB draft
   useEffect(() => {
-    void loadDraft<{
+    let mounted = true;
+    type Draft = {
       category?: ResourceCategory;
       requestedQty?: string;
       localityText?: string;
       description?: string;
       contactChannel?: string;
-    }>(DRAFT_KEY).then((d) => {
-      if (!d) return;
+    };
+    void loadDraft<Draft>(draftKey, draftOwner).then(async (saved) => {
+      const d = saved ?? await loadDraft<Draft>(DRAFT_KEY, draftOwner);
+      if (!d || !mounted) return;
       if (d.category) setCategory(d.category);
       if (d.requestedQty) setRequestedQty(d.requestedQty);
       if (d.localityText) setLocalityText(d.localityText);
       if (d.description) setDescription(d.description);
       if (d.contactChannel) setContactChannel(d.contactChannel);
     });
-  }, []);
+    return () => { mounted = false; };
+  }, [draftKey, draftOwner]);
 
   // Autosave draft to IndexedDB
   useEffect(() => {
     if (!localityText && !description) return;
-    const owner = mode === 'simulation' ? 'sim_user' : authUser?.uid ?? 'anon_local';
     const timer = window.setTimeout(() => {
-      void saveDraft(DRAFT_KEY, owner, {
+      void saveDraft(draftKey, draftOwner, {
         category,
         requestedQty,
         localityText,
@@ -91,7 +98,7 @@ export function CitizenPortal() {
       });
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [category, requestedQty, localityText, description, contactChannel, mode, authUser?.uid]);
+  }, [category, requestedQty, localityText, description, contactChannel, draftKey, draftOwner]);
 
   const publicCenters = dataset.centers.filter(
     (c) => c.visibilityTier === 'public' && c.publicVisible
@@ -158,15 +165,15 @@ export function CitizenPortal() {
       setFormError('Please confirm consent for humanitarian verification.');
       return;
     }
-    if (mode === 'live' && !dataset.settings.citizenRequests) {
-      setFormError('Live citizen requests are currently paused (safe dormant default). Switch to Simulation Drill to test.');
+    if (mode === 'live' && (!dataset.incident || !dataset.settings.citizenRequests || dataset.settings.emergencySuspension)) {
+      setFormError('Assistance requests are currently closed.');
       return;
     }
 
     setSubmitting(true);
     try {
       const res = await submitCitizenRequest({
-        incidentId: dataset.incident?.incidentId ?? 'SIM-2026-KAVERI-FLOOD',
+        incidentId: dataset.incident?.incidentId ?? '',
         localityText,
         locationSource,
         lat: coords?.lat,
@@ -188,9 +195,10 @@ export function CitizenPortal() {
       setContactChannel('');
       setPhoto(null);
       setConsent(false);
-      await clearDraft(DRAFT_KEY);
+      await clearDraft(draftKey);
+      if (await loadDraft(DRAFT_KEY, draftOwner)) await clearDraft(DRAFT_KEY);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message.slice(0, 160) : 'Submission failed.');
+      setFormError(hi ? 'अनुरोध भेजा नहीं जा सका। आपका विवरण अभी मौजूद है।' : 'The request could not be sent. Your details are still here.');
     } finally {
       setSubmitting(false);
     }
@@ -205,69 +213,76 @@ export function CitizenPortal() {
       )
     : null;
 
+  const hi = lang === 'hi';
+  const requestsAvailable = Boolean(dataset.incident && dataset.settings.citizenRequests && !dataset.settings.emergencySuspension);
+
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl font-bold text-[#F2F5F7] tracking-tight">
-          {t(lang, 'navCitizen')} Portal
+        <h1 className="font-display text-2xl font-bold text-[var(--field-ink)] tracking-tight">
+          {hi ? 'राहत सहायता' : 'Relief assistance'}
         </h1>
-        <p className="text-xs text-[#B6C3CE] mt-1">{t(lang, 'privacyNotice')}</p>
+        <p className="text-xs text-[var(--field-muted)] mt-1">{t(lang, 'privacyNotice')}</p>
       </div>
 
       {/* Emergency Disclaimer */}
-      <div className="bg-[#1B2C3B] border border-[#E56860]/40 rounded-lg p-3.5 flex items-start gap-2.5 text-xs">
-        <PhoneCall className="w-4 h-4 text-[#E56860] shrink-0 mt-0.5" />
-        <p className="text-[#B6C3CE] leading-relaxed">
-          <strong className="text-[#F2F5F7]">{t(lang, 'emergencyHeadline')}:</strong>{' '}
+      <div className="bg-[var(--field-surface)] border border-[var(--field-danger)] rounded-md p-3.5 flex items-start gap-2.5 text-xs">
+        <PhoneCall className="w-4 h-4 text-[var(--field-danger)] shrink-0 mt-0.5" />
+        <p className="text-[var(--field-muted)] leading-relaxed">
+          <strong className="text-[var(--field-ink)]">{t(lang, 'emergencyHeadline')}:</strong>{' '}
           {t(lang, 'emergencyBody')}
         </p>
       </div>
 
       <div className="grid lg:grid-cols-12 gap-6">
         {/* Assistance Request Form */}
-        <section className="lg:col-span-7 bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-5 space-y-4">
+        <section className="lg:col-span-7 field-open-section space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display font-semibold text-base text-[#F2F5F7]">
+            <h2 className="font-display font-semibold text-base text-[var(--field-ink)]">
               {t(lang, 'requestAidCta')}
             </h2>
-            <span className="text-[11px] text-[#B6C3CE]">
+            <span className="text-[11px] text-[var(--field-muted)]">
               {isOnline ? 'Autosaved locally' : 'Offline — will queue in IndexedDB'}
             </span>
           </div>
 
           {submittedReceipt && (
-            <div className="bg-[#101C28] border border-[#32B88A]/50 rounded-lg p-4 space-y-1.5 text-xs">
-              <div className="flex items-center gap-1.5 text-[#32B88A] font-semibold">
+            <div className="bg-[var(--field-bg)] border border-[var(--field-success)] rounded-md p-4 space-y-1.5 text-xs">
+              <div className="flex items-center gap-1.5 text-[var(--field-success)] font-semibold">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>
                   {submittedReceipt.queuedOffline
-                    ? 'Saved offline in Sync Queue'
+                    ? 'Saved on this device. Waiting to send.'
                     : 'Request submitted'}
                 </span>
               </div>
-              <p className="text-[#B6C3CE]">
+              <p className="text-[var(--field-muted)]">
                 Save your opaque tracking token (shown once — only a hash is stored on the server):
               </p>
-              <p className="font-mono text-sm text-[#F4B942] select-all">{submittedReceipt.token}</p>
+              <p className="font-mono text-sm text-[var(--field-amber)] select-all">{submittedReceipt.token}</p>
               {submittedReceipt.duplicateFlagged && (
-                <p className="text-[#F4B942]">
+                <p className="text-[var(--field-amber)]">
                   Nearby similar request detected — routed for human coordinator review (never auto-deleted).
                 </p>
               )}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          {!requestsAvailable ? (
+            <div className="field-empty"><h2>{hi ? 'अभी अनुरोध बंद हैं' : 'Assistance requests are closed'}</h2><p>{hi ? 'स्थानीय सेवाओं की जानकारी के लिए प्रकाशित राहत केंद्र देखें।' : 'Check published relief centres for information about local services.'}</p><button type="button" className="field-button" onClick={() => setPortal('map')}>{t(lang, 'navMap')}</button></div>
+          ) : mode === 'live' && !authUser ? (
+            <div className="field-empty"><p>{hi ? 'अनुरोध भेजने के लिए साइन इन करें।' : 'Sign in to submit an assistance request.'}</p><button type="button" className="field-button field-primary" onClick={() => void handleSignIn()}>{t(lang, 'signIn')}</button></div>
+          ) : <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="cit-cat" className="block text-xs font-medium text-[#B6C3CE] mb-1">
-                  Resource category (11 standard types)
+                <label htmlFor="cit-cat" className="block text-xs font-medium text-[var(--field-muted)] mb-1">
+                  {hi ? 'किस तरह की सहायता चाहिए?' : 'What kind of assistance do you need?'}
                 </label>
                 <select
                   id="cit-cat"
                   value={category}
                   onChange={(e) => setCategory(e.target.value as ResourceCategory)}
-                  className="w-full bg-[#101C28] border border-[#F2F5F7]/15 rounded-md px-3 py-2 text-sm text-[#F2F5F7]"
+                  className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-sm text-[var(--field-ink)]"
                 >
                   {(Object.keys(CATEGORY_LABELS) as ResourceCategory[]).map((cat) => (
                     <option key={cat} value={cat}>
@@ -277,8 +292,8 @@ export function CitizenPortal() {
                 </select>
               </div>
               <div>
-                <label htmlFor="cit-qty" className="block text-xs font-medium text-[#B6C3CE] mb-1">
-                  Estimated quantity needed
+                <label htmlFor="cit-qty" className="block text-xs font-medium text-[var(--field-muted)] mb-1">
+                  {hi ? 'ज़रूरी मात्रा का अनुमान' : 'Estimated quantity needed'}
                 </label>
                 <input
                   id="cit-qty"
@@ -287,23 +302,23 @@ export function CitizenPortal() {
                   max={10000}
                   value={requestedQty}
                   onChange={(e) => setRequestedQty(e.target.value)}
-                  className="w-full bg-[#101C28] border border-[#F2F5F7]/15 rounded-md px-3 py-2 text-sm font-mono text-[#F2F5F7]"
+                  className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-sm font-mono text-[var(--field-ink)]"
                 />
               </div>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label htmlFor="cit-loc" className="text-xs font-medium text-[#B6C3CE]">
-                  Ward / Village / Nearby Landmark
+                <label htmlFor="cit-loc" className="text-xs font-medium text-[var(--field-muted)]">
+                  {hi ? 'वार्ड, गाँव या पास की पहचान' : 'Ward, village or nearby landmark'}
                 </label>
                 <button
                   type="button"
                   onClick={handleGetGps}
-                  className="inline-flex items-center gap-1 text-[11px] text-[#F4B942] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[11px] text-[var(--field-amber)] hover:underline cursor-pointer"
                 >
                   <LocateFixed className="w-3 h-3" />
-                  Use coarse GPS
+                  {hi ? 'मेरी जगह इस्तेमाल करें' : 'Use my location'}
                 </button>
               </div>
               <input
@@ -311,14 +326,14 @@ export function CitizenPortal() {
                 type="text"
                 value={localityText}
                 onChange={(e) => setLocalityText(e.target.value)}
-                placeholder="e.g., Ward 7 School Road, Srirangam East"
-                className="w-full bg-[#101C28] border border-[#F2F5F7]/15 rounded-md px-3 py-2 text-sm text-[#F2F5F7] placeholder:text-[#B6C3CE]/45"
+                autoComplete="address-level3"
+                className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-sm text-[var(--field-ink)] placeholder:text-[var(--field-muted)]"
               />
-              {geoNote && <p className="text-[11px] text-[#B6C3CE] mt-1">{geoNote}</p>}
+              {geoNote && <p className="text-[11px] text-[var(--field-muted)] mt-1">{geoNote}</p>}
             </div>
 
             <div>
-              <label htmlFor="cit-desc" className="block text-xs font-medium text-[#B6C3CE] mb-1">
+              <label htmlFor="cit-desc" className="block text-xs font-medium text-[var(--field-muted)] mb-1">
                 Brief need description (no Aadhaar or medical diagnoses)
               </label>
               <textarea
@@ -327,13 +342,13 @@ export function CitizenPortal() {
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Describe household count and access notes..."
-                className="w-full bg-[#101C28] border border-[#F2F5F7]/15 rounded-md px-3 py-2 text-sm text-[#F2F5F7] placeholder:text-[#B6C3CE]/45"
+                className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-sm text-[var(--field-ink)] placeholder:text-[var(--field-muted)]"
               />
             </div>
 
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="cit-contact" className="block text-xs font-medium text-[#B6C3CE] mb-1">
+                <label htmlFor="cit-contact" className="block text-xs font-medium text-[var(--field-muted)] mb-1">
                   Optional contact channel
                 </label>
                 <input
@@ -342,20 +357,19 @@ export function CitizenPortal() {
                   value={contactChannel}
                   onChange={(e) => setContactChannel(e.target.value)}
                   placeholder="Ward volunteer desk or phone"
-                  className="w-full bg-[#101C28] border border-[#F2F5F7]/15 rounded-md px-3 py-2 text-sm text-[#F2F5F7] placeholder:text-[#B6C3CE]/45"
+                  className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-sm text-[var(--field-ink)] placeholder:text-[var(--field-muted)]"
                 />
               </div>
-              <div>
-                <span className="block text-xs font-medium text-[#B6C3CE] mb-1">
-                  Optional photo (EXIF GPS stripped)
+              {mode === 'simulation' && <div>
+                <span className="block text-xs font-medium text-[var(--field-muted)] mb-1">
+                  {hi ? 'फ़ोटो (वैकल्पिक)' : 'Photo (optional)'}
                 </span>
-                <label className="w-full inline-flex items-center justify-center gap-2 bg-[#101C28] border border-dashed border-[#F2F5F7]/25 rounded-md px-3 py-2 text-xs text-[#F2F5F7] hover:bg-[#25394A] cursor-pointer">
-                  <Camera className="w-3.5 h-3.5 text-[#F4B942]" />
-                  <span>{photo ? photo.fileName : 'Capture or upload photo'}</span>
+                <label className="field-button">
+                  <Camera className="w-3.5 h-3.5 text-[var(--field-amber)]" />
+                  <span>{photo ? hi ? 'फ़ोटो बदलें' : 'Replace photo' : hi ? 'फ़ोटो चुनें' : 'Choose photo'}</span>
                   <input
                     type="file"
                     accept="image/*"
-                    capture="environment"
                     className="sr-only"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
@@ -363,16 +377,11 @@ export function CitizenPortal() {
                     }}
                   />
                 </label>
-                {photo && (
-                  <p className="text-[11px] text-[#32B88A] mt-1 font-mono">
-                    EXIF stripped · {(photo.originalBytes / 1024).toFixed(0)}KB →{' '}
-                    {(photo.compressedBytes / 1024).toFixed(0)}KB ({photo.width}×{photo.height})
-                  </p>
-                )}
-              </div>
+                {photo && <button type="button" className="field-link" onClick={() => setPhoto(null)}>{hi ? 'फ़ोटो हटाएँ' : 'Remove photo'}</button>}
+              </div>}
             </div>
 
-            <label className="flex items-start gap-2 text-xs text-[#B6C3CE] cursor-pointer">
+            <label className="flex items-start gap-2 text-xs text-[var(--field-muted)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={consent}
@@ -385,7 +394,7 @@ export function CitizenPortal() {
             </label>
 
             {formError && (
-              <p role="alert" className="text-xs text-[#E56860] flex items-center gap-1.5">
+              <p role="alert" className="text-xs text-[var(--field-danger)] flex items-center gap-1.5">
                 <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                 <span>{formError}</span>
               </p>
@@ -402,14 +411,14 @@ export function CitizenPortal() {
                   ? t(lang, 'requestAidCta')
                   : 'Save Offline to Sync Queue'}
             </button>
-          </form>
+          </form>}
         </section>
 
         {/* Right Column: Tracker + Approved Public Relief Centres */}
         <div className="lg:col-span-5 space-y-5">
           {/* Opaque Tracking Token Lookup */}
-          <section className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-5 space-y-3">
-            <h2 className="font-display font-semibold text-base text-[#F2F5F7]">
+          <section className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-5 space-y-3">
+            <h2 className="font-display font-semibold text-base text-[var(--field-ink)]">
               {t(lang, 'trackRequestCta')}
             </h2>
             <form
@@ -424,12 +433,12 @@ export function CitizenPortal() {
                 aria-label="Tracking token or request ID"
                 value={trackQuery}
                 onChange={(e) => setTrackQuery(e.target.value)}
-                placeholder="RGT-... or sim_req_01"
-                className="flex-1 bg-[#101C28] border border-[#F2F5F7]/15 rounded-md px-3 py-2 text-xs font-mono text-[#F2F5F7]"
+                placeholder={hi ? "अपना ट्रैकिंग कोड दर्ज करें" : "Enter your tracking code"}
+                className="flex-1 bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-xs font-mono text-[var(--field-ink)]"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[#25394A] text-xs font-medium text-[#F2F5F7] hover:bg-[#2F475C] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[var(--field-active)] text-xs font-medium text-[var(--field-ink)] hover:bg-[var(--field-inset)] cursor-pointer"
               >
                 <Search className="w-3.5 h-3.5" />
                 Check
@@ -438,9 +447,9 @@ export function CitizenPortal() {
 
             {trackedId && (
               trackedRequest ? (
-                <div className="bg-[#101C28] border border-[#F2F5F7]/10 rounded p-3 text-xs space-y-1.5">
+                <div className="bg-[var(--field-bg)] border border-[var(--field-border)] rounded p-3 text-xs space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[#F2F5F7]">{trackedRequest.requestId}</span>
+                    <span className="font-mono text-[var(--field-ink)]">{trackedRequest.requestId}</span>
                     <StatusText
                       label={trackedRequest.status.replace(/_/g, ' ')}
                       tone={
@@ -455,9 +464,9 @@ export function CitizenPortal() {
                       }
                     />
                   </div>
-                  <p className="text-[#B6C3CE]">
+                  <p className="text-[var(--field-muted)]">
                     {CATEGORY_LABELS[trackedRequest.category][lang]} ·{' '}
-                    <span className="font-mono text-[#F2F5F7]">{trackedRequest.requestedQty}</span> ·{' '}
+                    <span className="font-mono text-[var(--field-ink)]">{trackedRequest.requestedQty}</span> ·{' '}
                     {trackedRequest.localityText}
                   </p>
                   {mode === 'simulation' &&
@@ -465,54 +474,54 @@ export function CitizenPortal() {
                       <button
                         type="button"
                         onClick={() => withdrawCitizenRequest(trackedRequest.requestId)}
-                        className="text-[11px] text-[#E56860] hover:underline cursor-pointer"
+                        className="text-[11px] text-[var(--field-danger)] hover:underline cursor-pointer"
                       >
                         Withdraw request
                       </button>
                     )}
                 </div>
               ) : (
-                <p className="text-xs text-[#B6C3CE]">No matching request found for that token.</p>
+                <p className="text-xs text-[var(--field-muted)]">No matching request found for that token.</p>
               )
             )}
           </section>
 
           {/* Public Relief Centres (Sensitive shelters strictly excluded!) */}
-          <section className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-5 space-y-3">
+          <section className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="font-display font-semibold text-base text-[#F2F5F7]">
+              <h2 className="font-display font-semibold text-base text-[var(--field-ink)]">
                 Public Relief Centres ({publicCenters.length})
               </h2>
-              <span className="text-[11px] text-[#B6C3CE]">Verified public tier only</span>
+              <span className="text-[11px] text-[var(--field-muted)]">Verified public tier only</span>
             </div>
             {publicCenters.length === 0 ? (
-              <p className="text-xs text-[#B6C3CE] py-4">
+              <p className="text-xs text-[var(--field-muted)] py-4">
                 No approved public relief centres published yet.
               </p>
             ) : (
-              <div className="space-y-2.5 max-h-80 overflow-y-auto cc-scroll">
+              <div className="space-y-2.5 max-h-80 overflow-y-auto field-scroll">
                 {publicCenters.map((c) => {
                   const stale = isCapacityStale(c.capacityVerifiedAt);
                   return (
                     <div
                       key={c.centerId}
-                      className="bg-[#101C28] border border-[#F2F5F7]/10 rounded-md p-3 text-xs space-y-1"
+                      className="bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md p-3 text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium text-[#F2F5F7] inline-flex items-center gap-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-[#32B88A] shrink-0" />
+                        <span className="font-medium text-[var(--field-ink)] inline-flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-[var(--field-success)] shrink-0" />
                           {c.name}
                         </span>
-                        <span className="font-mono text-[#B6C3CE] tabular-nums">
+                        <span className="font-mono text-[var(--field-muted)] tabular-nums">
                           {formatNumber(c.reportedOccupancy, lang)}/{formatNumber(c.verifiedCapacity, lang)}
                         </span>
                       </div>
-                      <p className="text-[#B6C3CE]">{c.location.addressText}</p>
-                      <p className="text-[11px] text-[#B6C3CE]">
+                      <p className="text-[var(--field-muted)]">{c.location.addressText}</p>
+                      <p className="text-[11px] text-[var(--field-muted)]">
                         Hours: {c.operationalHours} · {c.contactChannel}
                       </p>
                       {stale && (
-                        <p className="text-[11px] text-[#F4B942]">{t(lang, 'staleOccupancyWarn')}</p>
+                        <p className="text-[11px] text-[var(--field-amber)]">{t(lang, 'staleOccupancyWarn')}</p>
                       )}
                     </div>
                   );
@@ -525,15 +534,15 @@ export function CitizenPortal() {
 
       {/* Recent Requests List */}
       {dataset.assistanceRequests.length > 0 && (
-        <section className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 border-b border-[#F2F5F7]/10 text-sm font-display font-semibold text-[#F2F5F7]">
+        <section className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md overflow-hidden">
+          <div className="px-4 py-3 border-b border-[var(--field-border)] text-sm font-display font-semibold text-[var(--field-ink)]">
             {mode === 'simulation' ? 'Simulation Requests' : 'My Submitted Requests'} (
             {dataset.assistanceRequests.length})
           </div>
-          <div className="overflow-x-auto cc-scroll">
+          <div className="overflow-x-auto field-scroll">
             <table className="w-full text-left text-xs tabular-nums">
               <thead>
-                <tr className="bg-[#101C28]/70 text-[#B6C3CE] border-b border-[#F2F5F7]/10">
+                <tr className="bg-[var(--field-bg)] text-[var(--field-muted)] border-b border-[var(--field-border)]">
                   <th className="py-2.5 px-4 font-medium">ID / Token</th>
                   <th className="py-2.5 px-3 font-medium">Category</th>
                   <th className="py-2.5 px-3 font-medium text-right">Qty</th>
@@ -544,11 +553,11 @@ export function CitizenPortal() {
               </thead>
               <tbody className="divide-y divide-[#F2F5F7]/8">
                 {dataset.assistanceRequests.slice(0, 12).map((r) => (
-                  <tr key={r.requestId} className="hover:bg-[#25394A]/40">
-                    <td className="py-2.5 px-4 font-mono text-[#F2F5F7]">{r.requestId}</td>
-                    <td className="py-2.5 px-3 text-[#B6C3CE]">{CATEGORY_LABELS[r.category][lang]}</td>
-                    <td className="py-2.5 px-3 text-right font-mono text-[#F2F5F7]">{r.requestedQty}</td>
-                    <td className="py-2.5 px-3 text-[#B6C3CE]">{r.localityText}</td>
+                  <tr key={r.requestId} className="hover:bg-[var(--field-active)]">
+                    <td className="py-2.5 px-4 font-mono text-[var(--field-ink)]">{r.requestId}</td>
+                    <td className="py-2.5 px-3 text-[var(--field-muted)]">{CATEGORY_LABELS[r.category][lang]}</td>
+                    <td className="py-2.5 px-3 text-right font-mono text-[var(--field-ink)]">{r.requestedQty}</td>
+                    <td className="py-2.5 px-3 text-[var(--field-muted)]">{r.localityText}</td>
                     <td className="py-2.5 px-3">
                       <StatusText
                         label={r.status.replace(/_/g, ' ')}
@@ -563,7 +572,7 @@ export function CitizenPortal() {
                         }
                       />
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-[#B6C3CE]">
+                    <td className="py-2.5 px-4 font-mono text-[var(--field-muted)]">
                       {formatDateTime(r.updatedAt, lang)}
                     </td>
                   </tr>

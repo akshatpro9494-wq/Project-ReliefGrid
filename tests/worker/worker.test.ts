@@ -450,3 +450,13 @@ test('Rate limiter triggers 429 with Retry-After header when burst exceeded', as
   }
   assert.equal(got429, true);
 });
+
+test('production excludes simulation routes while preserving the JSON API boundary', async () => {
+  const productionEnv = { ...BASE_ENV, APP_ENV: 'production' };
+  for (const [path, method] of [['/api/v1/benchmark', 'GET'], ['/api/v1/allocations/simulate-concurrency', 'POST']]) {
+    const response = await handleApiRequest(new Request('https://reliefgrid.example' + path, { method }), productionEnv);
+    assert.equal(response.status, 404);
+    assert.match(response.headers.get('content-type') ?? '', /application\/json/);
+    assert.equal((await response.json() as { error: { code: string } }).error.code, 'NOT_FOUND');
+  }
+});

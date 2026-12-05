@@ -51,6 +51,8 @@ export function AdminCoordinatorPortal() {
     lang,
     mode,
     dataset,
+    profile,
+    incidentCoordinator,
     health,
     refreshHealth,
     liveConnection,
@@ -67,7 +69,7 @@ export function AdminCoordinatorPortal() {
   } = useReliefGrid();
 
   const [surface, setSurface] = useState<RoleSurface>('coordinator');
-  const [coordTab, setCoordTab] = useState<CoordTab>('solver');
+  const [coordTab, setCoordTab] = useState<CoordTab>(() => window.location.pathname.endsWith('/allocations') ? 'solver' : 'requirements');
   const [adminTab, setAdminTab] = useState<AdminTab>('flags');
 
   // Solver parameters
@@ -95,16 +97,16 @@ export function AdminCoordinatorPortal() {
 
   // Incident transition ref
   const [officialRef, setOfficialRef] = useState(
-    dataset.incident?.officialReference ?? 'DDMA-TNJ-2026-041'
+    dataset.incident?.officialReference ?? ''
   );
 
   // Admin flags reason
-  const [flagReason, setFlagReason] = useState('Routine operational governance update');
+  const [flagReason, setFlagReason] = useState('');
   const [auditFilter, setAuditFilter] = useState('');
 
   const runSolver = async () => {
     if (dataset.requirements.length === 0) {
-      notify('No verified requirements to solve. Launch Simulation Drill to test ALG-003/004.', 'amber');
+      notify('No verified requirements are available for allocation.', 'amber');
       return;
     }
     setSolverRunning(true);
@@ -168,13 +170,13 @@ export function AdminCoordinatorPortal() {
             requirementQty: 500,
             offers: [
               {
-                orgLabel: 'Org A (Kaveri Aid)',
+                orgLabel: 'Organization A',
                 batchAvail: 600,
                 requestedQty: 300,
                 idempotencyKey: `canon_a_${Date.now()}`,
               },
               {
-                orgLabel: 'Org B (Delta Care)',
+                orgLabel: 'Organization B',
                 batchAvail: 500,
                 requestedQty: 500,
                 idempotencyKey: `canon_b_${Date.now()}`,
@@ -229,6 +231,9 @@ export function AdminCoordinatorPortal() {
     { key: 'optionalAiEnabled', label: 'Optional AI Adapter', desc: 'Advisory-only AI assist (requires server AI key + opt-in).' },
   ];
 
+  const hi = lang === 'hi';
+  const activeSurface = mode === 'simulation' || (profile?.isPlatformAdmin && incidentCoordinator)
+    ? surface : profile?.isPlatformAdmin ? 'platform_admin' : 'coordinator';
   const openDiscrepancies = dataset.consignments.filter(
     (c) => c.status === 'received_with_discrepancy' && !c.discrepancyResolved
   );
@@ -238,18 +243,18 @@ export function AdminCoordinatorPortal() {
       {/* Header + Strict Role Surface Separation */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-[#F2F5F7] tracking-tight">
-            Command & Governance
+          <h1 className="font-display text-2xl font-bold text-[var(--field-ink)] tracking-tight">
+            {hi ? 'राहत संचालन' : 'Relief operations'}
           </h1>
-          <p className="text-xs text-[#B6C3CE] mt-1">
-            Strict privilege separation: Incident Coordinator (allocation & verification) vs Platform Admin (flags, org verification, PII-shielded)
+          <p className="text-xs text-[var(--field-muted)] mt-1">
+            {hi ? 'लंबित कार्य देखें और प्राधिकृत कार्रवाइयाँ पूरी करें।' : 'Review open work and manage operational decisions.'}
           </p>
         </div>
 
-        <div
+        {(mode === 'simulation' || (profile?.isPlatformAdmin && incidentCoordinator)) && <div
           role="group"
-          aria-label="Role surface"
-          className="inline-flex rounded-md border border-[#F2F5F7]/15 bg-[#0B141D] p-0.5 text-xs"
+          aria-label={hi ? "कार्य क्षेत्र" : "Workspace"}
+          className="inline-flex rounded-md border border-[var(--field-border)] bg-[var(--field-inset)] p-0.5 text-xs"
         >
           <button
             type="button"
@@ -257,32 +262,32 @@ export function AdminCoordinatorPortal() {
             className={`px-3 py-1.5 rounded font-medium cursor-pointer ${
               surface === 'coordinator'
                 ? 'bg-[#F4B942] text-[#101C28] font-semibold'
-                : 'text-[#B6C3CE] hover:text-[#F2F5F7]'
+                : 'text-[var(--field-muted)] hover:text-[var(--field-ink)]'
             }`}
           >
-            Incident Coordinator
+            {hi ? "समन्वय" : "Coordination"}
           </button>
           <button
             type="button"
             onClick={() => setSurface('platform_admin')}
             className={`px-3 py-1.5 rounded font-medium cursor-pointer ${
               surface === 'platform_admin'
-                ? 'bg-[#25394A] text-[#F2F5F7]'
-                : 'text-[#B6C3CE] hover:text-[#F2F5F7]'
+                ? 'bg-[var(--field-active)] text-[var(--field-ink)]'
+                : 'text-[var(--field-muted)] hover:text-[var(--field-ink)]'
             }`}
           >
-            Platform Admin
+            {hi ? "प्रशासन" : "Administration"}
           </button>
-        </div>
+        </div>}
       </div>
 
       {/* ── INCIDENT COORDINATOR SURFACE ───────────────────────────────────── */}
-      {surface === 'coordinator' && (
+      {activeSurface === 'coordinator' && (
         <div className="space-y-5">
-          <div role="tablist" className="flex flex-wrap gap-1 border-b border-[#F2F5F7]/12 pb-2">
+          <div role="tablist" className="flex flex-wrap gap-1 border-b border-[var(--field-border)] pb-2">
             {(
               [
-                ['solver', 'Allocation Engine (ALG-003/004)'],
+                ['solver', hi ? 'आवंटन' : 'Allocations'],
                 ['concurrency', 'Concurrency Guard (300+500)'],
                 ['requirements', `Requirements (${dataset.requirements.length})`],
                 ['incident', `Incident & Zones (${dataset.zones.length})`],
@@ -292,7 +297,7 @@ export function AdminCoordinatorPortal() {
                 ],
                 ['benchmark', 'Benchmark (§37)'],
               ] as Array<[CoordTab, string]>
-            ).map(([id, label]) => (
+            ).filter(([id]) => mode === 'simulation' || (id !== 'benchmark' && id !== 'concurrency')).map(([id, label]) => (
               <button
                 key={id}
                 role="tab"
@@ -301,8 +306,8 @@ export function AdminCoordinatorPortal() {
                 onClick={() => setCoordTab(id)}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
                   coordTab === id
-                    ? 'bg-[#25394A] text-[#F2F5F7]'
-                    : 'text-[#B6C3CE] hover:bg-[#1B2C3B] hover:text-[#F2F5F7]'
+                    ? 'bg-[var(--field-active)] text-[var(--field-ink)]'
+                    : 'text-[var(--field-muted)] hover:bg-[var(--field-surface)] hover:text-[var(--field-ink)]'
                 }`}
               >
                 {label}
@@ -313,14 +318,14 @@ export function AdminCoordinatorPortal() {
           {/* Allocation Engine */}
           {coordTab === 'solver' && (
             <div className="space-y-4">
-              <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-5 space-y-4">
+              <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="font-display font-semibold text-base text-[#F2F5F7] inline-flex items-center gap-2">
-                      <Cpu className="w-4 h-4 text-[#F4B942]" />
+                    <h2 className="font-display font-semibold text-base text-[var(--field-ink)] inline-flex items-center gap-2">
+                      <Cpu className="w-4 h-4 text-[var(--field-amber)]" />
                       Advisory Allocation Engine (Read-Only Proposals)
                     </h2>
-                    <p className="text-xs text-[#B6C3CE] mt-0.5">
+                    <p className="text-xs text-[var(--field-muted)] mt-0.5">
                       Every proposal requires explicit coordinator approval before atomic stock reservation.
                     </p>
                   </div>
@@ -331,7 +336,7 @@ export function AdminCoordinatorPortal() {
                       onChange={(e) =>
                         setSolverMode(e.target.value as 'baseline_heuristic' | 'min_cost_equity')
                       }
-                      className="bg-[#101C28] border border-[#F2F5F7]/15 rounded-md px-3 py-1.5 text-xs text-[#F2F5F7]"
+                      className="bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-1.5 text-xs text-[var(--field-ink)]"
                     >
                       <option value="baseline_heuristic">ALG-003 Two-Pass Equitable Baseline</option>
                       <option value="min_cost_equity">ALG-004 Min-Cost Convex-Equity</option>
@@ -357,9 +362,9 @@ export function AdminCoordinatorPortal() {
                     ['Fair floor θ', fairFloor, setFairFloor, 0, 0.8, 0.05],
                   ].map(([label, val, setter, min, max, step]) => (
                     <label key={label as string} className="space-y-1">
-                      <span className="flex justify-between text-[#B6C3CE]">
+                      <span className="flex justify-between text-[var(--field-muted)]">
                         <span>{label as string}</span>
-                        <span className="font-mono text-[#F2F5F7]">{(val as number).toFixed(2)}</span>
+                        <span className="font-mono text-[var(--field-ink)]">{(val as number).toFixed(2)}</span>
                       </span>
                       <input
                         type="range"
@@ -373,9 +378,9 @@ export function AdminCoordinatorPortal() {
                     </label>
                   ))}
                   <label className="space-y-1">
-                    <span className="flex justify-between text-[#B6C3CE]">
+                    <span className="flex justify-between text-[var(--field-muted)]">
                       <span>Shelf buffer</span>
-                      <span className="font-mono text-[#F2F5F7]">{shelfBuffer}d</span>
+                      <span className="font-mono text-[var(--field-ink)]">{shelfBuffer}d</span>
                     </span>
                     <input
                       type="range"
@@ -393,36 +398,36 @@ export function AdminCoordinatorPortal() {
               {solverResult && (
                 <div className="space-y-4">
                   <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 tabular-nums text-xs">
-                    <div className="bg-[#0B141D] border border-[#F2F5F7]/10 rounded p-3">
-                      <p className="text-[#B6C3CE]">Proposed Total</p>
-                      <p className="font-mono text-lg font-semibold text-[#32B88A]">
+                    <div className="bg-[var(--field-inset)] border border-[var(--field-border)] rounded p-3">
+                      <p className="text-[var(--field-muted)]">Proposed Total</p>
+                      <p className="font-mono text-lg font-semibold text-[var(--field-success)]">
                         {formatNumber(solverResult.summary.totalProposed, lang)}
                       </p>
                     </div>
-                    <div className="bg-[#0B141D] border border-[#F2F5F7]/10 rounded p-3">
-                      <p className="text-[#B6C3CE]">Remaining U After</p>
-                      <p className="font-mono text-lg font-semibold text-[#F4B942]">
+                    <div className="bg-[var(--field-inset)] border border-[var(--field-border)] rounded p-3">
+                      <p className="text-[var(--field-muted)]">Remaining U After</p>
+                      <p className="font-mono text-lg font-semibold text-[var(--field-amber)]">
                         {formatNumber(solverResult.summary.totalRemainingAfter, lang)}
                       </p>
                     </div>
-                    <div className="bg-[#0B141D] border border-[#F2F5F7]/10 rounded p-3">
-                      <p className="text-[#B6C3CE]">Zones Covered</p>
-                      <p className="font-mono text-lg font-semibold text-[#F2F5F7]">
+                    <div className="bg-[var(--field-inset)] border border-[var(--field-border)] rounded p-3">
+                      <p className="text-[var(--field-muted)]">Zones Covered</p>
+                      <p className="font-mono text-lg font-semibold text-[var(--field-ink)]">
                         {solverResult.summary.zonesCoveredCount} ({solverResult.summary.remoteZonesCoveredCount} remote)
                       </p>
                     </div>
-                    <div className="bg-[#0B141D] border border-[#F2F5F7]/10 rounded p-3">
-                      <p className="text-[#B6C3CE]">Transport Ton·km</p>
-                      <p className="font-mono text-lg font-semibold text-[#F2F5F7]">
+                    <div className="bg-[var(--field-inset)] border border-[var(--field-border)] rounded p-3">
+                      <p className="text-[var(--field-muted)]">Transport Ton·km</p>
+                      <p className="font-mono text-lg font-semibold text-[var(--field-ink)]">
                         {solverResult.summary.estimatedTransportTonKm.toFixed(1)}
                       </p>
                     </div>
-                    <div className="bg-[#0B141D] border border-[#F2F5F7]/10 rounded p-3">
-                      <p className="text-[#B6C3CE]">Worker CPU Time</p>
-                      <p className="font-mono text-lg font-semibold text-[#7DD3FC]">
+                    <div className="bg-[var(--field-inset)] border border-[var(--field-border)] rounded p-3">
+                      <p className="text-[var(--field-muted)]">Worker CPU Time</p>
+                      <p className="font-mono text-lg font-semibold text-[var(--field-muted)]">
                         {(solverRuntimeMeta?.elapsedMs ?? solverResult.executionMs).toFixed(2)} ms
                       </p>
-                      <p className="text-[10px] text-[#B6C3CE]">
+                      <p className="text-[10px] text-[var(--field-muted)]">
                         {solverRuntimeMeta?.withinFreePlanCpuBudget
                           ? 'Within 10 ms Free limit'
                           : 'Exceeds 10 ms Free limit'}
@@ -431,15 +436,15 @@ export function AdminCoordinatorPortal() {
                   </div>
 
                   {solverResult.infeasibilityReports.length > 0 && (
-                    <div className="bg-[#1B2C3B] border border-[#E56860]/40 rounded-lg p-4 space-y-1.5 text-xs">
-                      <p className="font-semibold text-[#E56860] flex items-center gap-1.5">
+                    <div className="bg-[var(--field-surface)] border border-[var(--field-danger)] rounded-md p-4 space-y-1.5 text-xs">
+                      <p className="font-semibold text-[var(--field-danger)] flex items-center gap-1.5">
                         <AlertTriangle className="w-3.5 h-3.5" />
                         Infeasibility Reports ({solverResult.infeasibilityReports.length})
                       </p>
                       {solverResult.infeasibilityReports.slice(0, 5).map((rep, i) => (
-                        <p key={i} className="text-[#B6C3CE]">
-                          <strong className="text-[#F2F5F7]">{rep.zoneName}:</strong> {rep.detail} (shortfall{' '}
-                          <span className="font-mono text-[#E56860]">
+                        <p key={i} className="text-[var(--field-muted)]">
+                          <strong className="text-[var(--field-ink)]">{rep.zoneName}:</strong> {rep.detail} (shortfall{' '}
+                          <span className="font-mono text-[var(--field-danger)]">
                             {rep.shortfallQty} {rep.baseUnit}
                           </span>
                           )
@@ -448,11 +453,11 @@ export function AdminCoordinatorPortal() {
                     </div>
                   )}
 
-                  <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg overflow-hidden">
-                    <div className="overflow-x-auto cc-scroll">
+                  <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md overflow-hidden">
+                    <div className="overflow-x-auto field-scroll">
                       <table className="w-full text-left text-xs tabular-nums">
                         <thead>
-                          <tr className="bg-[#101C28]/70 text-[#B6C3CE] border-b border-[#F2F5F7]/10">
+                          <tr className="bg-[var(--field-bg)] text-[var(--field-muted)] border-b border-[var(--field-border)]">
                             <th className="py-2.5 px-4">Zone / Resource</th>
                             <th className="py-2.5 px-3">Source Lot</th>
                             <th className="py-2.5 px-3 text-right">Qty</th>
@@ -463,21 +468,21 @@ export function AdminCoordinatorPortal() {
                         </thead>
                         <tbody className="divide-y divide-[#F2F5F7]/8">
                           {solverResult.proposals.slice(0, 15).map((p) => (
-                            <tr key={p.proposalId} className="hover:bg-[#25394A]/40">
+                            <tr key={p.proposalId} className="hover:bg-[var(--field-active)]">
                               <td className="py-2.5 px-4">
-                                <p className="font-medium text-[#F2F5F7]">{p.zoneName}</p>
-                                <p className="text-[11px] text-[#B6C3CE]">{p.resourceName}</p>
+                                <p className="font-medium text-[var(--field-ink)]">{p.zoneName}</p>
+                                <p className="text-[11px] text-[var(--field-muted)]">{p.resourceName}</p>
                               </td>
-                              <td className="py-2.5 px-3 font-mono text-[#B6C3CE]">
+                              <td className="py-2.5 px-3 font-mono text-[var(--field-muted)]">
                                 {p.sourceLabel}
                               </td>
-                              <td className="py-2.5 px-3 text-right font-mono font-semibold text-[#32B88A]">
+                              <td className="py-2.5 px-3 text-right font-mono font-semibold text-[var(--field-success)]">
                                 {formatNumber(p.proposedQty, lang)} {p.baseUnit}
                               </td>
-                              <td className="py-2.5 px-3 text-right font-mono text-[#B6C3CE]">
+                              <td className="py-2.5 px-3 text-right font-mono text-[var(--field-muted)]">
                                 {p.distanceKm.toFixed(1)} km
                               </td>
-                              <td className="py-2.5 px-3 text-[11px] text-[#B6C3CE] max-w-xs">
+                              <td className="py-2.5 px-3 text-[11px] text-[var(--field-muted)] max-w-xs">
                                 score {p.explanation.scoreBreakdown.totalScore.toFixed(2)} ·{' '}
                                 {p.explanation.reason}
                               </td>
@@ -513,15 +518,15 @@ export function AdminCoordinatorPortal() {
           {/* Concurrency Guard (Canonical 300 + 500 vs 500) */}
           {coordTab === 'concurrency' && (
             <div className="space-y-4">
-              <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-5 space-y-3">
-                <h2 className="font-display font-semibold text-base text-[#F2F5F7] inline-flex items-center gap-2">
-                  <Zap className="w-4 h-4 text-[#F4B942]" />
+              <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-5 space-y-3">
+                <h2 className="font-display font-semibold text-base text-[var(--field-ink)] inline-flex items-center gap-2">
+                  <Zap className="w-4 h-4 text-[var(--field-amber)]" />
                   Atomic Reservation Concurrency Proof
                 </h2>
-                <p className="text-xs text-[#B6C3CE] leading-relaxed max-w-3xl">
+                <p className="text-xs text-[var(--field-muted)] leading-relaxed max-w-3xl">
                   Executes simultaneous reservations against a 500-unit verified requirement via the
-                  Cloudflare Worker Fetch API (<span className="font-mono text-[#F2F5F7]">POST /api/v1/allocations/simulate-concurrency</span>).
-                  Live production reservations execute identically using Cloud Firestore <span className="font-mono text-[#F2F5F7]">runTransaction</span> with idempotency lock documents.
+                  Cloudflare Worker Fetch API (<span className="font-mono text-[var(--field-ink)]">POST /api/v1/allocations/simulate-concurrency</span>).
+                  Live production reservations execute identically using Cloud Firestore <span className="font-mono text-[var(--field-ink)]">runTransaction</span> with idempotency lock documents.
                 </p>
                 <div className="flex flex-wrap gap-2.5 pt-1">
                   <button
@@ -536,7 +541,7 @@ export function AdminCoordinatorPortal() {
                     type="button"
                     disabled={concLoading}
                     onClick={() => void runCanonicalConcurrency(true)}
-                    className="px-4 py-2 rounded-md border border-[#F2F5F7]/20 text-xs font-medium text-[#F2F5F7] hover:bg-[#25394A] cursor-pointer"
+                    className="px-4 py-2 rounded-md border border-[var(--field-border)] text-xs font-medium text-[var(--field-ink)] hover:bg-[var(--field-active)] cursor-pointer"
                   >
                     Run 50-Parallel × 20-Unit Stress Test
                   </button>
@@ -544,30 +549,30 @@ export function AdminCoordinatorPortal() {
               </div>
 
               {concResult && (
-                <div className="bg-[#1B2C3B] border border-[#32B88A]/40 rounded-lg p-5 space-y-4">
+                <div className="bg-[var(--field-surface)] border border-[var(--field-success)] rounded-md p-5 space-y-4">
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
-                    <div className="bg-[#101C28] rounded p-3">
-                      <p className="text-[#B6C3CE]">Verified Requirement (R)</p>
-                      <p className="font-mono text-xl font-semibold text-[#F2F5F7]">
+                    <div className="bg-[var(--field-bg)] rounded p-3">
+                      <p className="text-[var(--field-muted)]">Verified Requirement (R)</p>
+                      <p className="font-mono text-xl font-semibold text-[var(--field-ink)]">
                         {concResult.initialRequirementR}
                       </p>
                     </div>
-                    <div className="bg-[#101C28] rounded p-3">
-                      <p className="text-[#B6C3CE]">Final Committed (C)</p>
-                      <p className="font-mono text-xl font-semibold text-[#32B88A]">
+                    <div className="bg-[var(--field-bg)] rounded p-3">
+                      <p className="text-[var(--field-muted)]">Final Committed (C)</p>
+                      <p className="font-mono text-xl font-semibold text-[var(--field-success)]">
                         {concResult.finalCommittedC}
                       </p>
                     </div>
-                    <div className="bg-[#101C28] rounded p-3">
-                      <p className="text-[#B6C3CE]">Over-Allocated?</p>
+                    <div className="bg-[var(--field-bg)] rounded p-3">
+                      <p className="text-[var(--field-muted)]">Over-Allocated?</p>
                       <StatusText
                         label={concResult.overAllocatedDetected ? 'YES (FAIL)' : 'NO (0 excess)'}
                         tone={concResult.overAllocatedDetected ? 'red' : 'emerald'}
                         icon={concResult.overAllocatedDetected ? 'error' : 'check'}
                       />
                     </div>
-                    <div className="bg-[#101C28] rounded p-3">
-                      <p className="text-[#B6C3CE]">Negative Stock?</p>
+                    <div className="bg-[var(--field-bg)] rounded p-3">
+                      <p className="text-[var(--field-muted)]">Negative Stock?</p>
                       <StatusText
                         label={concResult.negativeInventoryDetected ? 'YES (FAIL)' : 'NO (0 negative)'}
                         tone={concResult.negativeInventoryDetected ? 'red' : 'emerald'}
@@ -576,10 +581,10 @@ export function AdminCoordinatorPortal() {
                     </div>
                   </div>
 
-                  <div className="overflow-x-auto cc-scroll max-h-72">
+                  <div className="overflow-x-auto field-scroll max-h-72">
                     <table className="w-full text-left text-xs tabular-nums">
                       <thead>
-                        <tr className="bg-[#101C28]/70 text-[#B6C3CE] border-b border-[#F2F5F7]/10">
+                        <tr className="bg-[var(--field-bg)] text-[var(--field-muted)] border-b border-[var(--field-border)]">
                           <th className="py-2 px-3">Organization</th>
                           <th className="py-2 px-3">Outcome</th>
                           <th className="py-2 px-3 text-right">Reserved</th>
@@ -590,15 +595,15 @@ export function AdminCoordinatorPortal() {
                       <tbody className="divide-y divide-[#F2F5F7]/8">
                         {concResult.outcomes.slice(0, 15).map((o, idx) => (
                           <tr key={idx}>
-                            <td className="py-2 px-3 text-[#F2F5F7]">{o.orgLabel}</td>
-                            <td className="py-2 px-3 font-mono text-[#F4B942]">{o.status}</td>
-                            <td className="py-2 px-3 text-right font-mono text-[#32B88A]">
+                            <td className="py-2 px-3 text-[var(--field-ink)]">{o.orgLabel}</td>
+                            <td className="py-2 px-3 font-mono text-[var(--field-amber)]">{o.status}</td>
+                            <td className="py-2 px-3 text-right font-mono text-[var(--field-success)]">
                               {o.reservedQty}
                             </td>
-                            <td className="py-2 px-3 text-right font-mono text-[#B6C3CE]">
+                            <td className="py-2 px-3 text-right font-mono text-[var(--field-muted)]">
                               {concResult.batchBalances?.[idx]?.availableQty ?? '—'}
                             </td>
-                            <td className="py-2 px-3 text-right font-mono text-[#F2F5F7]">
+                            <td className="py-2 px-3 text-right font-mono text-[var(--field-ink)]">
                               {o.remainingUnmet}
                             </td>
                           </tr>
@@ -613,11 +618,11 @@ export function AdminCoordinatorPortal() {
 
           {/* Requirements Table */}
           {coordTab === 'requirements' && (
-            <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg overflow-hidden">
-              <div className="overflow-x-auto cc-scroll">
+            <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md overflow-hidden">
+              <div className="overflow-x-auto field-scroll">
                 <table className="w-full text-left text-xs tabular-nums">
                   <thead>
-                    <tr className="bg-[#101C28]/70 text-[#B6C3CE] border-b border-[#F2F5F7]/10">
+                    <tr className="bg-[var(--field-bg)] text-[var(--field-muted)] border-b border-[var(--field-border)]">
                       <th className="py-2.5 px-4">Zone / Resource</th>
                       <th className="py-2.5 px-3 text-center">P</th>
                       <th className="py-2.5 px-3 text-right">R</th>
@@ -635,18 +640,18 @@ export function AdminCoordinatorPortal() {
                       return (
                         <tr key={r.requirementId}>
                           <td className="py-2.5 px-4">
-                            <p className="font-medium text-[#F2F5F7]">{z?.name ?? r.zoneId}</p>
-                            <p className="text-[11px] text-[#B6C3CE]">
+                            <p className="font-medium text-[var(--field-ink)]">{z?.name ?? r.zoneId}</p>
+                            <p className="text-[11px] text-[var(--field-muted)]">
                               {cat?.name ?? r.resourceId} ({r.baseUnit})
                             </p>
                           </td>
-                          <td className="py-2.5 px-3 text-center font-mono text-[#F4B942]">
+                          <td className="py-2.5 px-3 text-center font-mono text-[var(--field-amber)]">
                             P{r.priorityLevel}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-mono text-[#F2F5F7]">{r.verifiedQty}</td>
-                          <td className="py-2.5 px-3 text-right font-mono text-[#32B88A]">{r.deliveredQty}</td>
-                          <td className="py-2.5 px-3 text-right font-mono text-[#7DD3FC]">{r.committedQty}</td>
-                          <td className="py-2.5 px-3 text-right font-mono font-semibold text-[#F4B942]">
+                          <td className="py-2.5 px-3 text-right font-mono text-[var(--field-ink)]">{r.verifiedQty}</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-[var(--field-success)]">{r.deliveredQty}</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-[var(--field-muted)]">{r.committedQty}</td>
+                          <td className="py-2.5 px-3 text-right font-mono font-semibold text-[var(--field-amber)]">
                             {r.unallocatedQty}
                           </td>
                           <td className="py-2.5 px-3">
@@ -666,7 +671,7 @@ export function AdminCoordinatorPortal() {
                                     r.priorityLevel
                                   )
                                 }
-                                className="text-[#F4B942] hover:underline cursor-pointer whitespace-nowrap"
+                                className="text-[var(--field-amber)] hover:underline cursor-pointer whitespace-nowrap"
                               >
                                 Verify +50
                               </button>
@@ -685,11 +690,11 @@ export function AdminCoordinatorPortal() {
           {coordTab === 'incident' && (
             <div className="space-y-4">
               {dataset.incident && (
-                <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-5 space-y-3 text-xs">
+                <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-5 space-y-3 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="font-mono text-[#F4B942]">{dataset.incident.incidentId}</p>
-                      <h2 className="font-display font-semibold text-base text-[#F2F5F7]">
+                      <p className="font-mono text-[var(--field-amber)]">{dataset.incident.incidentId}</p>
+                      <h2 className="font-display font-semibold text-base text-[var(--field-ink)]">
                         7-State Lifecycle: <span className="uppercase">{dataset.incident.status}</span>
                       </h2>
                     </div>
@@ -697,7 +702,7 @@ export function AdminCoordinatorPortal() {
                       aria-label="Official DDMA reference"
                       value={officialRef}
                       onChange={(e) => setOfficialRef(e.target.value)}
-                      className="bg-[#101C28] border border-[#F2F5F7]/15 rounded px-3 py-1.5 font-mono text-[#F2F5F7]"
+                      className="bg-[var(--field-bg)] border border-[var(--field-border)] rounded px-3 py-1.5 font-mono text-[var(--field-ink)]"
                     />
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -709,7 +714,7 @@ export function AdminCoordinatorPortal() {
                           const res = transitionIncidentStatus(nextSt, officialRef);
                           if (!res.ok && res.error) notify(res.error, 'red');
                         }}
-                        className="px-3 py-1.5 rounded bg-[#25394A] border border-[#F2F5F7]/15 text-[#F2F5F7] hover:border-[#F4B942] cursor-pointer"
+                        className="px-3 py-1.5 rounded bg-[var(--field-active)] border border-[var(--field-border)] text-[var(--field-ink)] hover:border-[var(--field-amber)] cursor-pointer"
                       >
                         Transition → {nextSt}
                       </button>
@@ -718,10 +723,10 @@ export function AdminCoordinatorPortal() {
                 </div>
               )}
 
-              <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg overflow-hidden">
+              <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md overflow-hidden">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="bg-[#101C28]/70 text-[#B6C3CE] border-b border-[#F2F5F7]/10">
+                    <tr className="bg-[var(--field-bg)] text-[var(--field-muted)] border-b border-[var(--field-border)]">
                       <th className="py-2.5 px-4">Zone</th>
                       <th className="py-2.5 px-3">Accessibility</th>
                       <th className="py-2.5 px-3">Alt Transport (Boat/Air)</th>
@@ -730,7 +735,7 @@ export function AdminCoordinatorPortal() {
                   <tbody className="divide-y divide-[#F2F5F7]/8">
                     {dataset.zones.map((z) => (
                       <tr key={z.zoneId}>
-                        <td className="py-2.5 px-4 font-medium text-[#F2F5F7]">{z.name}</td>
+                        <td className="py-2.5 px-4 font-medium text-[var(--field-ink)]">{z.name}</td>
                         <td className="py-2.5 px-3">
                           <select
                             aria-label={`Accessibility for ${z.name}`}
@@ -739,7 +744,7 @@ export function AdminCoordinatorPortal() {
                             onChange={(e) =>
                               updateZoneAccessibility(z.zoneId, e.target.value as AccessibilityStatus)
                             }
-                            className="bg-[#101C28] border border-[#F2F5F7]/15 rounded px-2 py-1 text-[#F2F5F7]"
+                            className="bg-[var(--field-bg)] border border-[var(--field-border)] rounded px-2 py-1 text-[var(--field-ink)]"
                           >
                             <option value="accessible">Accessible</option>
                             <option value="restricted">Restricted</option>
@@ -748,7 +753,7 @@ export function AdminCoordinatorPortal() {
                           </select>
                         </td>
                         <td className="py-2.5 px-3">
-                          <label className="inline-flex items-center gap-1.5 text-[#B6C3CE] cursor-pointer">
+                          <label className="inline-flex items-center gap-1.5 text-[var(--field-muted)] cursor-pointer">
                             <input
                               type="checkbox"
                               disabled={mode !== 'simulation'}
@@ -772,12 +777,12 @@ export function AdminCoordinatorPortal() {
           {/* Duplicates (Human-in-the-Loop — NEVER delete!) & Discrepancies */}
           {coordTab === 'duplicates' && (
             <div className="space-y-4">
-              <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-5 space-y-3">
-                <h2 className="font-display font-semibold text-base text-[#F2F5F7]">
+              <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-5 space-y-3">
+                <h2 className="font-display font-semibold text-base text-[var(--field-ink)]">
                   Human-in-the-Loop Duplicate Review Queue (ALG-006 · Zero Auto-Deletion)
                 </h2>
                 {dataset.duplicateReviews.length === 0 ? (
-                  <p className="text-xs text-[#B6C3CE]">No duplicate review candidates queued.</p>
+                  <p className="text-xs text-[var(--field-muted)]">No duplicate review candidates queued.</p>
                 ) : (
                   <div className="space-y-3">
                     {dataset.duplicateReviews.map((rev) => {
@@ -786,10 +791,10 @@ export function AdminCoordinatorPortal() {
                       return (
                         <div
                           key={rev.reviewId}
-                          className="bg-[#101C28] border border-[#F2F5F7]/12 rounded-lg p-4 space-y-2.5 text-xs"
+                          className="bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md p-4 space-y-2.5 text-xs"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-mono text-[#F4B942]">
+                            <span className="font-mono text-[var(--field-amber)]">
                               Score {(rev.similarityScore * 100).toFixed(0)}% · {rev.matchSignals.join(', ')}
                             </span>
                             <StatusText
@@ -797,14 +802,14 @@ export function AdminCoordinatorPortal() {
                               tone={rev.decision === 'pending' ? 'amber' : 'emerald'}
                             />
                           </div>
-                          <div className="grid sm:grid-cols-2 gap-3 text-[#B6C3CE]">
-                            <div className="p-2.5 rounded bg-[#1B2C3B]">
-                              <p className="font-mono text-[#F2F5F7]">Primary: {rev.primaryRequestId}</p>
+                          <div className="grid sm:grid-cols-2 gap-3 text-[var(--field-muted)]">
+                            <div className="p-2.5 rounded bg-[var(--field-surface)]">
+                              <p className="font-mono text-[var(--field-ink)]">Primary: {rev.primaryRequestId}</p>
                               <p>{a?.localityText} · qty {a?.requestedQty}</p>
                               <p className="mt-1">{a?.description}</p>
                             </div>
-                            <div className="p-2.5 rounded bg-[#1B2C3B]">
-                              <p className="font-mono text-[#F2F5F7]">Candidate: {rev.candidateRequestId}</p>
+                            <div className="p-2.5 rounded bg-[var(--field-surface)]">
+                              <p className="font-mono text-[var(--field-ink)]">Candidate: {rev.candidateRequestId}</p>
                               <p>{b?.localityText} · qty {b?.requestedQty}</p>
                               <p className="mt-1">{b?.description}</p>
                             </div>
@@ -842,7 +847,7 @@ export function AdminCoordinatorPortal() {
                                 onClick={() =>
                                   decideDuplicateReview(rev.reviewId, 'appealed', 'Escalated for field check')
                                 }
-                                className="px-3 py-1.5 rounded border border-[#F2F5F7]/20 text-[#F2F5F7] cursor-pointer"
+                                className="px-3 py-1.5 rounded border border-[var(--field-border)] text-[var(--field-ink)] cursor-pointer"
                               >
                                 Appeal
                               </button>
@@ -856,20 +861,20 @@ export function AdminCoordinatorPortal() {
               </div>
 
               {openDiscrepancies.length > 0 && (
-                <div className="bg-[#1B2C3B] border border-[#E56860]/40 rounded-lg p-5 space-y-3 text-xs">
-                  <h2 className="font-display font-semibold text-base text-[#F2F5F7]">
+                <div className="bg-[var(--field-surface)] border border-[var(--field-danger)] rounded-md p-5 space-y-3 text-xs">
+                  <h2 className="font-display font-semibold text-base text-[var(--field-ink)]">
                     Open Delivery Discrepancies ({openDiscrepancies.length})
                   </h2>
                   {openDiscrepancies.map((c) => (
                     <div
                       key={c.consignmentId}
-                      className="bg-[#101C28] rounded p-3 flex flex-wrap items-center justify-between gap-3"
+                      className="bg-[var(--field-bg)] rounded p-3 flex flex-wrap items-center justify-between gap-3"
                     >
                       <div>
-                        <p className="font-mono text-[#E56860]">
+                        <p className="font-mono text-[var(--field-danger)]">
                           {c.consignmentId} · Damaged {c.damagedQty} · Shortage {c.shortageQty} {c.baseUnit}
                         </p>
-                        <p className="text-[#B6C3CE]">{c.discrepancyNotes || 'Reported at handover'}</p>
+                        <p className="text-[var(--field-muted)]">{c.discrepancyNotes || 'Reported at handover'}</p>
                       </div>
                       <button
                         type="button"
@@ -890,13 +895,13 @@ export function AdminCoordinatorPortal() {
           {/* Reproducible 3-Scenario Benchmark */}
           {coordTab === 'benchmark' && (
             <div className="space-y-4">
-              <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-5 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-display font-semibold text-base text-[#F2F5F7] inline-flex items-center gap-2">
-                    <BarChart3 className="w-4 h-4 text-[#F4B942]" />
+                  <h2 className="font-display font-semibold text-base text-[var(--field-ink)] inline-flex items-center gap-2">
+                    <BarChart3 className="w-4 h-4 text-[var(--field-amber)]" />
                     Deterministic 3-Scenario Synthetic Benchmark (§37)
                   </h2>
-                  <p className="text-xs text-[#B6C3CE] mt-0.5">
+                  <p className="text-xs text-[var(--field-muted)] mt-0.5">
                     Includes honest abundant single-agency parity control case (SIM-BENCH-03). Synthetic simulation only.
                   </p>
                 </div>
@@ -915,19 +920,19 @@ export function AdminCoordinatorPortal() {
                   {benchReports.map((sc) => (
                     <div
                       key={sc.scenarioId}
-                      className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg overflow-hidden"
+                      className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md overflow-hidden"
                     >
-                      <div className="px-4 py-3 border-b border-[#F2F5F7]/10">
-                        <p className="font-mono text-[11px] text-[#F4B942]">{sc.scenarioId}</p>
-                        <h3 className="font-display font-semibold text-sm text-[#F2F5F7]">
+                      <div className="px-4 py-3 border-b border-[var(--field-border)]">
+                        <p className="font-mono text-[11px] text-[var(--field-amber)]">{sc.scenarioId}</p>
+                        <h3 className="font-display font-semibold text-sm text-[var(--field-ink)]">
                           {sc.title} (Demand R={sc.strategies[0]?.totalVerifiedDemand ?? 0})
                         </h3>
-                        <p className="text-xs text-[#B6C3CE] mt-0.5">{sc.note}</p>
+                        <p className="text-xs text-[var(--field-muted)] mt-0.5">{sc.note}</p>
                       </div>
-                      <div className="overflow-x-auto cc-scroll">
+                      <div className="overflow-x-auto field-scroll">
                         <table className="w-full text-left text-xs tabular-nums">
                           <thead>
-                            <tr className="bg-[#101C28]/70 text-[#B6C3CE] border-b border-[#F2F5F7]/10">
+                            <tr className="bg-[var(--field-bg)] text-[var(--field-muted)] border-b border-[var(--field-border)]">
                               <th className="py-2 px-4">Strategy</th>
                               <th className="py-2 px-3 text-right">Demand Met</th>
                               <th className="py-2 px-3 text-right">Excess Waste</th>
@@ -940,23 +945,23 @@ export function AdminCoordinatorPortal() {
                           <tbody className="divide-y divide-[#F2F5F7]/8">
                             {sc.strategies.map((r) => (
                               <tr key={r.strategy}>
-                                <td className="py-2 px-4 font-medium text-[#F2F5F7]">{r.label}</td>
-                                <td className="py-2 px-3 text-right font-mono text-[#32B88A]">
+                                <td className="py-2 px-4 font-medium text-[var(--field-ink)]">{r.label}</td>
+                                <td className="py-2 px-3 text-right font-mono text-[var(--field-success)]">
                                   {r.effectiveDelivered}
                                 </td>
-                                <td className="py-2 px-3 text-right font-mono text-[#E56860]">
+                                <td className="py-2 px-3 text-right font-mono text-[var(--field-danger)]">
                                   {r.excessOverAllocation}
                                 </td>
-                                <td className="py-2 px-3 text-right font-mono text-[#F2F5F7]">
+                                <td className="py-2 px-3 text-right font-mono text-[var(--field-ink)]">
                                   {r.equityGini.toFixed(3)}
                                 </td>
-                                <td className="py-2 px-3 text-right font-mono text-[#F4B942]">
+                                <td className="py-2 px-3 text-right font-mono text-[var(--field-amber)]">
                                   {r.remoteZoneCoveragePct.toFixed(1)}%
                                 </td>
-                                <td className="py-2 px-3 text-right font-mono text-[#B6C3CE]">
+                                <td className="py-2 px-3 text-right font-mono text-[var(--field-muted)]">
                                   {r.estimatedTransportTonKm.toFixed(2)}
                                 </td>
-                                <td className="py-2 px-4 text-right font-mono text-[#7DD3FC]">
+                                <td className="py-2 px-4 text-right font-mono text-[var(--field-muted)]">
                                   {r.executionMs.toFixed(2)}
                                 </td>
                               </tr>
@@ -974,20 +979,16 @@ export function AdminCoordinatorPortal() {
       )}
 
       {/* ── PLATFORM ADMIN SURFACE (PII-SHIELDED) ─────────────────────────── */}
-      {surface === 'platform_admin' && (
+      {activeSurface === 'platform_admin' && (
         <div className="space-y-5">
-          <div className="bg-[#1B2C3B] border border-[#32B88A]/35 rounded-lg p-3.5 flex items-start gap-2.5 text-xs">
-            <Lock className="w-4 h-4 text-[#32B88A] shrink-0 mt-0.5" />
-            <p className="text-[#B6C3CE]">
-              <strong className="text-[#F2F5F7]">Platform Admin PII Shield Active:</strong> Deployed{' '}
-              <span className="font-mono text-[#F2F5F7]">firestore.rules</span> block{' '}
-              <span className="font-mono text-[#F2F5F7]">platform_admin</span> from reading raw{' '}
-              <span className="font-mono text-[#F2F5F7]">assistanceRequests</span>,{' '}
-              <span className="font-mono text-[#F2F5F7]">duplicateReviews</span>, or sensitive shelters without an explicit incident verifier membership.
+          <div className="bg-[var(--field-surface)] border border-[var(--field-success)] rounded-md p-3.5 flex items-start gap-2.5 text-xs">
+            <Lock className="w-4 h-4 text-[var(--field-success)] shrink-0 mt-0.5" />
+            <p className="text-[var(--field-muted)]">
+              {hi ? 'निजी सहायता अनुरोध केवल अधिकृत घटना सदस्यों को दिखाई देते हैं।' : 'Private assistance requests are visible only to authorized incident members.'}
             </p>
           </div>
 
-          <div role="tablist" className="flex flex-wrap gap-1 border-b border-[#F2F5F7]/12 pb-2">
+          <div role="tablist" className="flex flex-wrap gap-1 border-b border-[var(--field-border)] pb-2">
             {(
               [
                 ['flags', 'Operational Feature Flags (9)'],
@@ -995,7 +996,7 @@ export function AdminCoordinatorPortal() {
                 ['health', 'Worker & Firebase Health'],
                 ['audit', `Audit Logs (${dataset.auditLogs.length})`],
               ] as Array<[AdminTab, string]>
-            ).map(([id, label]) => (
+            ).filter(([id]) => mode === 'simulation' || id !== 'health').map(([id, label]) => (
               <button
                 key={id}
                 role="tab"
@@ -1004,8 +1005,8 @@ export function AdminCoordinatorPortal() {
                 onClick={() => setAdminTab(id)}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
                   adminTab === id
-                    ? 'bg-[#25394A] text-[#F2F5F7]'
-                    : 'text-[#B6C3CE] hover:bg-[#1B2C3B] hover:text-[#F2F5F7]'
+                    ? 'bg-[var(--field-active)] text-[var(--field-ink)]'
+                    : 'text-[var(--field-muted)] hover:bg-[var(--field-surface)] hover:text-[var(--field-ink)]'
                 }`}
               >
                 {label}
@@ -1015,13 +1016,13 @@ export function AdminCoordinatorPortal() {
 
           {adminTab === 'flags' && (
             <div className="space-y-4">
-              <div className="bg-[#1B2C3B] border border-[#E56860]/50 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="bg-[var(--field-surface)] border border-[var(--field-danger)] rounded-md p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-0.5">
-                  <p className="text-sm font-display font-semibold text-[#E56860] inline-flex items-center gap-1.5">
+                  <p className="text-sm font-display font-semibold text-[var(--field-danger)] inline-flex items-center gap-1.5">
                     <ShieldAlert className="w-4 h-4" />
                     Master Emergency Suspension Switch
                   </p>
-                  <p className="text-xs text-[#B6C3CE]">
+                  <p className="text-xs text-[var(--field-muted)]">
                     Immediately pauses operational allocation approvals & writes with an immutable audit entry.
                   </p>
                 </div>
@@ -1049,14 +1050,14 @@ export function AdminCoordinatorPortal() {
                 </button>
               </div>
 
-              <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-4 space-y-3 text-xs">
+              <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-4 space-y-3 text-xs">
                 <label className="block">
-                  <span className="text-[#B6C3CE]">Mandatory audit reason for flag updates</span>
+                  <span className="text-[var(--field-muted)]">Mandatory audit reason for flag updates</span>
                   <input
                     type="text"
                     value={flagReason}
                     onChange={(e) => setFlagReason(e.target.value)}
-                    className="mt-1 w-full bg-[#101C28] border border-[#F2F5F7]/15 rounded px-3 py-2 text-[#F2F5F7]"
+                    className="mt-1 w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded px-3 py-2 text-[var(--field-ink)]"
                   />
                 </label>
 
@@ -1066,8 +1067,8 @@ export function AdminCoordinatorPortal() {
                     return (
                       <div key={key} className="py-3 flex items-center justify-between gap-4">
                         <div>
-                          <p className="font-medium text-[#F2F5F7]">{label}</p>
-                          <p className="text-[11px] text-[#B6C3CE]">{desc}</p>
+                          <p className="font-medium text-[var(--field-ink)]">{label}</p>
+                          <p className="text-[11px] text-[var(--field-muted)]">{desc}</p>
                         </div>
                         <button
                           type="button"
@@ -1083,7 +1084,7 @@ export function AdminCoordinatorPortal() {
                           className={`px-3 py-1 rounded text-[11px] font-semibold cursor-pointer ${
                             enabled
                               ? 'bg-[#32B88A] text-[#101C28]'
-                              : 'bg-[#101C28] border border-[#F2F5F7]/20 text-[#B6C3CE]'
+                              : 'bg-[var(--field-bg)] border border-[var(--field-border)] text-[var(--field-muted)]'
                           }`}
                         >
                           {enabled ? 'Enabled' : 'Disabled'}
@@ -1100,17 +1101,17 @@ export function AdminCoordinatorPortal() {
             <div className="space-y-4">
               {dataset.orgApplications.length > 0 && (
                 <div className="space-y-2">
-                  <h3 className="font-display font-semibold text-sm text-[#F2F5F7]">
+                  <h3 className="font-display font-semibold text-sm text-[var(--field-ink)]">
                     Pending Onboarding Applications
                   </h3>
                   {dataset.orgApplications.map((app) => (
                     <div
                       key={app.appId}
-                      className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
+                      className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
                     >
                       <div>
-                        <p className="font-semibold text-[#F2F5F7]">{app.orgName}</p>
-                        <p className="font-mono text-[#B6C3CE]">
+                        <p className="font-semibold text-[var(--field-ink)]">{app.orgName}</p>
+                        <p className="font-mono text-[var(--field-muted)]">
                           {app.orgType} · {app.registrationNumber} · status: {app.status}
                         </p>
                       </div>
@@ -1130,7 +1131,7 @@ export function AdminCoordinatorPortal() {
                             onClick={() =>
                               reviewOrgApplication(app.appId, 'rejected', 'Incomplete registration')
                             }
-                            className="px-3 py-1.5 rounded border border-[#E56860]/50 text-[#E56860] cursor-pointer"
+                            className="px-3 py-1.5 rounded border border-[var(--field-danger)] text-[var(--field-danger)] cursor-pointer"
                           >
                             Reject
                           </button>
@@ -1142,17 +1143,17 @@ export function AdminCoordinatorPortal() {
               )}
 
               <div className="space-y-2">
-                <h3 className="font-display font-semibold text-sm text-[#F2F5F7]">
+                <h3 className="font-display font-semibold text-sm text-[var(--field-ink)]">
                   Registered Organizations ({dataset.organizations.length})
                 </h3>
                 {dataset.organizations.map((o) => (
                   <div
                     key={o.orgId}
-                    className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs"
                   >
                     <div>
-                      <p className="font-medium text-[#F2F5F7]">{o.name}</p>
-                      <p className="font-mono text-[11px] text-[#B6C3CE]">{o.registrationNumber}</p>
+                      <p className="font-medium text-[var(--field-ink)]">{o.name}</p>
+                      <p className="font-mono text-[11px] text-[var(--field-muted)]">{o.registrationNumber}</p>
                     </div>
                     <div className="flex items-center gap-3">
                       <StatusText
@@ -1168,7 +1169,7 @@ export function AdminCoordinatorPortal() {
                               o.verificationStatus === 'verified' ? 'suspended' : 'verified'
                             )
                           }
-                          className="text-[#F4B942] hover:underline cursor-pointer"
+                          className="text-[var(--field-amber)] hover:underline cursor-pointer"
                         >
                           {o.verificationStatus === 'verified' ? 'Suspend' : 'Restore'}
                         </button>
@@ -1181,37 +1182,37 @@ export function AdminCoordinatorPortal() {
           )}
 
           {adminTab === 'health' && (
-            <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-5 space-y-4 text-xs">
+            <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-5 space-y-4 text-xs">
               <div className="flex items-center justify-between">
-                <h3 className="font-display font-semibold text-sm text-[#F2F5F7] inline-flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-[#32B88A]" />
+                <h3 className="font-display font-semibold text-sm text-[var(--field-ink)] inline-flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-[var(--field-success)]" />
                   Cloudflare Worker & Firebase Readiness Probe (/api/health)
                 </h3>
                 <button
                   type="button"
                   onClick={() => void refreshHealth(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#25394A] text-[#F2F5F7] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[var(--field-active)] text-[var(--field-ink)] cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   Run Live REST Probe
                 </button>
               </div>
-              <pre className="bg-[#0B141D] border border-[#F2F5F7]/10 rounded p-4 overflow-x-auto font-mono text-[11px] text-[#B6C3CE] leading-relaxed">
+              <pre className="bg-[var(--field-inset)] border border-[var(--field-border)] rounded p-4 overflow-x-auto font-mono text-[11px] text-[var(--field-muted)] leading-relaxed">
                 {JSON.stringify({ apiHealth: health, clientFirestoreProbe: liveConnection }, null, 2)}
               </pre>
             </div>
           )}
 
           {adminTab === 'audit' && (
-            <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-4 space-y-3">
+            <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-4 space-y-3">
               <input
                 aria-label="Filter audit logs"
                 placeholder="Filter by action, collection, or summary..."
                 value={auditFilter}
                 onChange={(e) => setAuditFilter(e.target.value)}
-                className="w-full max-w-sm bg-[#101C28] border border-[#F2F5F7]/15 rounded px-3 py-1.5 text-xs text-[#F2F5F7]"
+                className="w-full max-w-sm bg-[var(--field-bg)] border border-[var(--field-border)] rounded px-3 py-1.5 text-xs text-[var(--field-ink)]"
               />
-              <div className="divide-y divide-[#F2F5F7]/8 text-xs max-h-96 overflow-y-auto cc-scroll">
+              <div className="divide-y divide-[#F2F5F7]/8 text-xs max-h-96 overflow-y-auto field-scroll">
                 {dataset.auditLogs
                   .filter((l) =>
                     `${l.action} ${l.targetCollection} ${l.summary}`
@@ -1221,14 +1222,14 @@ export function AdminCoordinatorPortal() {
                   .map((log) => (
                     <div key={log.auditId} className="py-2.5 flex flex-wrap justify-between gap-2">
                       <div>
-                        <span className="font-mono text-[#F4B942] mr-2">{log.action}</span>
-                        <span className="text-[#F2F5F7]">{log.summary}</span>
+                        <span className="font-mono text-[var(--field-amber)] mr-2">{log.action}</span>
+                        <span className="text-[var(--field-ink)]">{log.summary}</span>
                         {log.reason && (
-                          <p className="text-[11px] text-[#B6C3CE] mt-0.5">Reason: {log.reason}</p>
+                          <p className="text-[11px] text-[var(--field-muted)] mt-0.5">Reason: {log.reason}</p>
                         )}
                       </div>
-                      <span className="text-[11px] font-mono text-[#B6C3CE]">
-                        <CheckCircle2 className="w-3 h-3 inline mr-1 text-[#32B88A]" />
+                      <span className="text-[11px] font-mono text-[var(--field-muted)]">
+                        <CheckCircle2 className="w-3 h-3 inline mr-1 text-[var(--field-success)]" />
                         {log.actorRole} · {formatDateTime(log.createdAt, lang)}
                       </span>
                     </div>
