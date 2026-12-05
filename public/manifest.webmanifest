@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "ReliefGrid Humanitarian Coordination",
+  "name": "ReliefGrid",
   "short_name": "ReliefGrid",
-  "description": "Every resource. Where it's needed. When it's needed. Offline-resilient disaster-relief logistics and volunteer coordination.",
+  "description": "Request relief, find approved centres, and coordinate volunteers and supplies.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
   "theme_color": "#101C28",
-  "background_color": "#101C28",
+  "background_color": "#F2F5F7",
   "categories": ["utilities", "government", "productivity"],
   "lang": "en-IN",
   "icons": [

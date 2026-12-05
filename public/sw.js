@@ -1,8 +1,7 @@
-const CACHE_NAME = 'reliefgrid-shell-v2';
-const PUBLIC_API_CACHE = 'reliefgrid-public-v2';
+const CACHE_NAME = 'reliefgrid-shell-v5';
+const PUBLIC_API_CACHE = 'reliefgrid-public-v5';
 const SHELL_ASSETS = [
-  '/',
-  '/index.html',
+  '/appearance.js',
   '/manifest.webmanifest',
   '/icon.svg',
   '/pwa-192x192.png',
@@ -10,37 +9,25 @@ const SHELL_ASSETS = [
   '/apple-touch-icon.png',
 ];
 
-// Sensitive routes explicitly excluded from Service Worker caching (OFF-001)
-const EXCLUDED_PATTERNS = [
-  /\/api\/v1\/admin\//,
-  /\/api\/v1\/auth\//,
-  /\/api\/v1\/maintenance\//,
-  /\/api\/v1\/requests\/track/,
-  /\/api\/v1\/audit/,
-  /\/api\/v1\/ai\//,
-  /identitytoolkit\.googleapis\.com/,
-  /securetoken\.googleapis\.com/,
-  /firebasestorage\.googleapis\.com/,
-];
+async function cacheShell() {
+  const cache = await caches.open(CACHE_NAME);
+  const shell = await fetch('/', { cache: 'reload' });
+  if (!shell.ok) throw new Error('ReliefGrid shell unavailable');
+  const html = await shell.clone().text();
+  const entryAssets = [...new Set(Array.from(html.matchAll(/(?:href|src)="(\/assets\/[^"\s]+\.(?:css|js))"/g), (match) => match[1]))];
+  await cache.addAll([...SHELL_ASSETS, ...entryAssets]);
+  await cache.put('/', shell);
+}
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).catch(() => undefined)
-  );
-  self.skipWaiting();
+  event.waitUntil(cacheShell().then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((k) => k !== CACHE_NAME && k !== PUBLIC_API_CACHE)
-          .map((k) => caches.delete(k))
-      )
-    )
-  );
-  self.clients.claim();
+  event.waitUntil(caches.keys().then((keys) => Promise.all(
+    keys.filter((key) => /^reliefgrid-(shell|public)-v/.test(key) && key !== CACHE_NAME && key !== PUBLIC_API_CACHE)
+      .map((key) => caches.delete(key))
+  )).then(() => self.clients.claim()));
 });
 
 self.addEventListener('message', (event) => {
@@ -53,17 +40,16 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
-  const url = request.url;
-  if (EXCLUDED_PATTERNS.some((pattern) => pattern.test(url))) {
-    return; // NetworkOnly for sensitive/auth/signed URLs
-  }
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || request.headers.has('authorization')) return;
+  const path = url.pathname;
 
-  // Public health or catalog: NetworkFirst with bounded fallback
-  if (url.includes('/api/health') || url.includes('/api/v1/public/')) {
+  // The public catalog is the only API response eligible for offline storage.
+  if (path === '/api/v1/public/catalog' && !url.search) {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && res.headers.get('cache-control')?.includes('public')) {
             const copy = res.clone();
             caches.open(PUBLIC_API_CACHE).then((cache) => cache.put(request, copy));
           }
@@ -73,18 +59,19 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
+  if (path === '/api' || path.startsWith('/api/') || path.startsWith('/__/')) return;
 
-  // Navigation requests: NetworkFirst -> cached shell
+  // The canonical root shell is shared by SPA routes. API and cross-origin responses never use it.
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request).catch(() => caches.match('/index.html'))
-    );
+    event.respondWith(fetch(request).catch(async () => {
+      const shell = await caches.open(CACHE_NAME);
+      return await shell.match('/') ?? new Response('ReliefGrid is unavailable offline.', { status: 503 });
+    }));
     return;
   }
 
   // Static app assets: StaleWhileRevalidate
-  const reqUrl = new URL(url);
-  if (reqUrl.origin === self.location.origin) {
+  if (SHELL_ASSETS.includes(path) || path.startsWith('/assets/')) {
     event.respondWith(
       caches.match(request).then((cached) => {
         const network = fetch(request)

@@ -12,9 +12,9 @@ import {
   where,
   type Timestamp,
 } from 'firebase/firestore';
-import { signInWithPopup, signOut, type User } from 'firebase/auth';
+import { signInWithPopup, signInWithRedirect, signOut, type User } from 'firebase/auth';
 import { computeUnmetDemand } from '../domain/inventory';
-import { DEFAULT_LIVE_SETTINGS } from '../domain/simulation';
+import { DEFAULT_LIVE_SETTINGS } from '../domain/workspace';
 import type {
   AssistanceRequest,
   Incident,
@@ -33,6 +33,7 @@ import {
   googleProvider,
   handleFirestoreError,
   OperationType,
+  supportsSameOriginAuthRedirect,
 } from './firebase';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'akshatsingore@gmail.com';
@@ -45,10 +46,15 @@ function tsToIso(val: unknown): string {
   return new Date().toISOString();
 }
 
-export async function signInWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  await ensureUserProfile(result.user);
-  return result.user;
+export async function signInWithGoogle(): Promise<User | null> {
+  try {
+    return (await signInWithPopup(auth, googleProvider)).user;
+  } catch (error) {
+    const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
+    if (!supportsSameOriginAuthRedirect || (code !== 'auth/popup-blocked' && code !== 'auth/operation-not-supported-in-this-environment')) throw error;
+    await signInWithRedirect(auth, googleProvider);
+    return null;
+  }
 }
 
 export async function signOutReliefGrid(): Promise<void> {
@@ -115,11 +121,17 @@ export async function ensureUserProfile(user: User, preferredLang: Language = 'e
       preferredLang: data.preferredLang === 'hi' ? 'hi' : 'en',
       platformRole: (data.platformRole as PlatformRole) ?? 'citizen',
       status: data.status === 'suspended' ? 'suspended' : 'active',
-      isPlatformAdmin: isBootstrapAdmin || isAdminDoc || data.platformRole === 'platform_admin',
+      isPlatformAdmin: isBootstrapAdmin || isAdminDoc,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function hasCoordinatorMembership(incidentId: string, uid: string): Promise<boolean> {
+  const membership = await getDoc(doc(db, 'incidentMemberships', incidentId + '_' + uid));
+  const data = membership.data();
+  return data?.uid === uid && data.incidentId === incidentId && data.status === 'active' && data.role === 'incident_coordinator';
 }
 
 export async function updateUserLanguage(uid: string, lang: Language): Promise<void> {
@@ -206,7 +218,7 @@ export async function loadPublicIncidentsLive(): Promise<Incident[]> {
       limit(25)
     );
     const snaps = await getDocs(q);
-    return snaps.docs.map((s) => {
+    return snaps.docs.filter((snapshot) => snapshot.data().isSimulation !== true && !/^sim[-_]/i.test(snapshot.id)).map((s) => {
       const d = s.data();
       return {
         incidentId: s.id,
@@ -242,7 +254,7 @@ export async function loadPublicReliefCentersLive(): Promise<ReliefCenter[]> {
       limit(50)
     );
     const snaps = await getDocs(q);
-    return snaps.docs.map((s) => {
+    return snaps.docs.filter((snapshot) => !/^sim[-_]/i.test(String(snapshot.data().incidentId ?? ''))).map((s) => {
       const d = s.data();
       return {
         centerId: s.id,
@@ -252,15 +264,15 @@ export async function loadPublicReliefCentersLive(): Promise<ReliefCenter[]> {
         name: String(d.name ?? ''),
         visibilityTier: 'public',
         location: {
-          lat: Number(d.lat ?? 20.59),
-          lng: Number(d.lng ?? 78.96),
+          lat: typeof d.lat === 'number' && Number.isFinite(d.lat) && Math.abs(d.lat) <= 90 ? d.lat : null,
+          lng: typeof d.lng === 'number' && Number.isFinite(d.lng) && Math.abs(d.lng) <= 180 ? d.lng : null,
           geohash: '',
           addressText: String(d.addressText ?? ''),
         },
-        operationalStatus: d.operationalStatus ?? 'open',
+        operationalStatus: d.operationalStatus ?? 'preparing',
         verifiedCapacity: Number(d.verifiedCapacity ?? 0),
         reportedOccupancy: Number(d.reportedOccupancy ?? 0),
-        capacityVerifiedAt: tsToIso(d.capacityVerifiedAt ?? d.updatedAt),
+        capacityVerifiedAt: d.capacityVerifiedAt == null ? '' : tsToIso(d.capacityVerifiedAt),
         accessibilityFeatures: [],
         availableResources: [],
         contactChannel: String(d.contactChannel ?? ''),
@@ -597,3 +609,5 @@ export async function loadMyRequestsLive(uid: string): Promise<AssistanceRequest
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
+
+export { completeGoogleRedirect, testFirestoreConnection, watchAuth } from './firebase';

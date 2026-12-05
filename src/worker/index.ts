@@ -7,6 +7,7 @@
  * - Optional `scheduled()` handler is idempotent and dormant until Cron Triggers are enabled.
  */
 import { handleApiRequest } from './api';
+import { handleFirebaseAuthHelper } from './firebaseAuthHelper';
 import type { ReliefGridWorkerEnv, WorkerExecutionContext } from './types';
 
 export interface ScheduledControllerLike {
@@ -22,6 +23,9 @@ export default {
     ctx: WorkerExecutionContext
   ): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname.startsWith('/__/auth/') || url.pathname === '/__/firebase/init.json') {
+      return handleFirebaseAuthHelper(request, url, env);
+    }
 
     // Strictly handle /api and /api/* inside the Worker — never fall through to SPA HTML
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {

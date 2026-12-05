@@ -226,6 +226,7 @@ test('Web Crypto RS256 Firebase ID Token verifier accepts valid token and reject
         iss: `https://securetoken.google.com/${projectId}`,
         sub: 'uid_attacker',
         iat: nowSec - 30,
+        auth_time: nowSec - 30,
         exp: nowSec + 3600,
       })
     )
@@ -449,4 +450,32 @@ test('Rate limiter triggers 429 with Retry-After header when burst exceeded', as
     }
   }
   assert.equal(got429, true);
+});
+
+test('production excludes simulation routes while preserving the JSON API boundary', async () => {
+  const productionEnv = { ...BASE_ENV, APP_ENV: 'production' };
+  for (const [path, method] of [['/api/v1/benchmark', 'GET'], ['/api/v1/allocations/simulate-concurrency', 'POST'], ['/api/v1/interop/export', 'POST']]) {
+    const response = await handleApiRequest(new Request('https://reliefgrid.example' + path, { method }), productionEnv);
+    assert.equal(response.status, 404);
+    assert.match(response.headers.get('content-type') ?? '', /application\/json/);
+    assert.equal((await response.json() as { error: { code: string } }).error.code, 'NOT_FOUND');
+  }
+});
+
+test('informational production disables Firebase and allocation endpoints even when Firebase identifiers exist', async () => {
+  const env = { ...BASE_ENV, APP_ENV: 'production' };
+  const fetchFn: typeof fetch = async () => { assert.fail('Informational release used an upstream service'); };
+  const health = await handleApiRequest(new Request('https://reliefgrid.example/api/health?verify=1'), env, undefined, { fetchFn });
+  const body = await health.json();
+  assert.equal(body.config.firebaseClientConfigured, true);
+  assert.equal(body.config.firebaseAccessEnabled, false);
+  assert.equal(body.liveVerification.firestoreRestProbe.checked, false);
+  const verify = await handleApiRequest(new Request('https://reliefgrid.example/api/v1/auth/verify', {
+    headers: { Authorization: 'Bearer token' },
+  }), env, undefined, { fetchFn });
+  assert.equal(verify.status, 503);
+  const allocation = await handleApiRequest(new Request('https://reliefgrid.example/api/v1/allocations/recommend', {
+    method: 'POST',
+  }), env);
+  assert.equal(allocation.status, 503);
 });

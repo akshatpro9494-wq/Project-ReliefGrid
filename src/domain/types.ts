@@ -265,7 +265,7 @@ export interface ReliefCenter {
   name: string;
   nameHi?: string;
   visibilityTier: VisibilityTier;
-  location: { lat: number; lng: number; geohash: string; addressText: string };
+  location: { lat: number | null; lng: number | null; geohash: string; addressText: string };
   operationalStatus: ReliefCenterStatus;
   verifiedCapacity: number;
   reportedOccupancy: number;

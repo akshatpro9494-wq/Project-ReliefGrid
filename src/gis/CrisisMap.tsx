@@ -1,3 +1,4 @@
+import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -41,10 +42,12 @@ function zoneFill(unmet: number, accessibility: ReliefZone['accessibilityStatus'
 }
 
 export function CrisisMap({ compact = false }: CrisisMapProps) {
-  const { lang, dataset, mode, isOnline } = useReliefGrid();
+  const { lang, dataset, mode, isOnline, liveConnection, publicDataLoading, incidentCoordinator } = useReliefGrid();
   const [renderer, setRenderer] = useState<'schematic' | 'maplibre'>('schematic');
   const [mapLibreError, setMapLibreError] = useState<string | null>(null);
-  const [authorizedView, setAuthorizedView] = useState(false);
+  const [showRestricted, setAuthorizedView] = useState(false);
+  const canInspect = mode === 'simulation' || incidentCoordinator;
+  const authorizedView = canInspect && showRestricted;
   const [revealSensitive, setRevealSensitive] = useState(false);
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<SortKey>('unmet');
@@ -95,7 +98,7 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
     [dataset.centers]
   );
 
-  const visibleWarehouses: Warehouse[] = authorizedView ? dataset.warehouses : [];
+  const visibleWarehouses = useMemo<Warehouse[]>(() => authorizedView ? dataset.warehouses : [], [authorizedView, dataset.warehouses]);
 
   const selectedZone = useMemo(
     () => dataset.zones.find((z) => z.zoneId === selectedZoneId) ?? sortedZones[0] ?? null,
@@ -109,8 +112,10 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
       pts.push(z.centroid);
       for (const [lng, lat] of z.polygonCoords) pts.push({ lat, lng });
     }
-    for (const c of dataset.centers) pts.push({ lat: c.location.lat, lng: c.location.lng });
-    for (const w of dataset.warehouses) pts.push({ lat: w.location.lat, lng: w.location.lng });
+    for (const { location: { lat, lng } } of visibleCenters) {
+      if (lat !== null && lng !== null) pts.push({ lat, lng });
+    }
+    for (const w of visibleWarehouses) pts.push({ lat: w.location.lat, lng: w.location.lng });
     if (pts.length === 0) return { minLat: 10.6, maxLat: 11.1, minLng: 78.5, maxLng: 79.1 };
     let minLat = Infinity;
     let maxLat = -Infinity;
@@ -130,7 +135,7 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
       minLng: minLng - padLng,
       maxLng: maxLng + padLng,
     };
-  }, [dataset.zones, dataset.centers, dataset.warehouses]);
+  }, [dataset.zones, visibleCenters, visibleWarehouses]);
 
   const project = (lat: number, lng: number, w = 840, h = 420) => {
     const x = ((lng - bounds.minLng) / Math.max(0.0001, bounds.maxLng - bounds.minLng)) * (w - 48) + 24;
@@ -180,7 +185,7 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
           const geojson = exportPublicGeoJson({
             incident: dataset.incident as Incident,
             zones: dataset.zones,
-            centers: dataset.centers,
+            centers: visibleCenters,
             requirements: dataset.requirements as Requirement[],
             includeRestricted: authorizedView,
           });
@@ -225,7 +230,7 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
       cancelled = true;
       mapInstance?.remove();
     };
-  }, [renderer, isOnline, bounds, dataset, authorizedView]);
+  }, [renderer, isOnline, bounds, dataset, authorizedView, visibleCenters]);
 
   const handleDownloadGeoJson = () => {
     if (!dataset.incident) return;
@@ -245,20 +250,14 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
     URL.revokeObjectURL(url);
   };
 
-  if (dataset.zones.length === 0) {
-    return (
-      <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-8 text-center space-y-2">
-        <MapPin className="w-7 h-7 text-[#B6C3CE] mx-auto opacity-75" />
-        <h3 className="font-display font-semibold text-base text-[#F2F5F7]">
-          No active geospatial zones loaded
-        </h3>
-        <p className="text-sm text-[#B6C3CE] max-w-md mx-auto">
-          {mode === 'live'
-            ? 'Live Firestore holds no active incident boundaries yet. Launch the isolated simulation drill to inspect the 10-zone Kaveri Delta map.'
-            : 'No zones in current dataset.'}
-        </p>
-      </div>
-    );
+  if (dataset.zones.length === 0 && visibleCenters.length === 0) {
+    const hi = lang === 'hi';
+    const unavailable = !isOnline || liveConnection?.reachable === false;
+    return <section className="field-empty" aria-live="polite">
+      <MapPin size={23} aria-hidden="true" />
+      <h2>{unavailable ? hi ? 'केंद्रों की जानकारी उपलब्ध नहीं है' : 'Relief centre information is unavailable' : publicDataLoading && mode === 'live' ? hi ? 'केंद्रों की जानकारी देखी जा रही है' : 'Checking relief centre information' : hi ? 'कोई राहत केंद्र प्रकाशित नहीं है' : 'No relief centres are published'}</h2>
+      <p>{hi ? 'नवीनतम जानकारी के लिए बाद में फिर देखें।' : 'Check back for locations and opening information as they are published.'}</p>
+    </section>;
   }
 
   return (
@@ -269,33 +268,33 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
           <div
             role="group"
             aria-label="Map renderer"
-            className="inline-flex rounded-md border border-[#F2F5F7]/15 bg-[#101C28] p-0.5 text-xs"
+            className="inline-flex rounded-md border border-[var(--field-border)] bg-[var(--field-bg)] p-0.5 text-xs"
           >
             <button
               type="button"
               onClick={() => setRenderer('schematic')}
               className={`px-2.5 py-1 rounded font-medium cursor-pointer ${
                 renderer === 'schematic'
-                  ? 'bg-[#25394A] text-[#F2F5F7]'
-                  : 'text-[#B6C3CE] hover:text-[#F2F5F7]'
+                  ? 'bg-[var(--field-active)] text-[var(--field-ink)]'
+                  : 'text-[var(--field-muted)] hover:text-[var(--field-ink)]'
               }`}
             >
-              Schematic SVG
+              {lang === 'hi' ? 'क्षेत्र का नक्शा' : 'Area map'}
             </button>
             <button
               type="button"
               onClick={() => setRenderer('maplibre')}
               className={`px-2.5 py-1 rounded font-medium cursor-pointer ${
                 renderer === 'maplibre'
-                  ? 'bg-[#25394A] text-[#F2F5F7]'
-                  : 'text-[#B6C3CE] hover:text-[#F2F5F7]'
+                  ? 'bg-[var(--field-active)] text-[var(--field-ink)]'
+                  : 'text-[var(--field-muted)] hover:text-[var(--field-ink)]'
               }`}
             >
-              Vector Tiles (MapLibre)
+              {lang === 'hi' ? 'सड़क का नक्शा' : 'Street map'}
             </button>
           </div>
 
-          <button
+          {canInspect && <button
             type="button"
             onClick={() => {
               setAuthorizedView((v) => !v);
@@ -303,19 +302,19 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
             }}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium cursor-pointer ${
               authorizedView
-                ? 'border-[#F4B942]/50 bg-[#F4B942]/12 text-[#F4B942]'
-                : 'border-[#F2F5F7]/15 text-[#B6C3CE] hover:text-[#F2F5F7]'
+                ? 'border-[var(--field-amber)] bg-[var(--field-active)] text-[var(--field-amber)]'
+                : 'border-[var(--field-border)] text-[var(--field-muted)] hover:text-[var(--field-ink)]'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            {authorizedView ? 'Authorized Incident View' : 'Public Tier Only'}
-          </button>
+            {authorizedView ? 'Authorized layers' : 'Public layers'}
+          </button>}
 
           {authorizedView && sensitiveCount > 0 && (
             <button
               type="button"
               onClick={() => setRevealSensitive((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[#E56860]/40 text-xs text-[#E56860] hover:bg-[#E56860]/10 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[var(--field-danger)] text-xs text-[var(--field-danger)] hover:bg-[var(--field-active)] cursor-pointer"
             >
               {revealSensitive ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
               {revealSensitive
@@ -328,15 +327,15 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
         <button
           type="button"
           onClick={handleDownloadGeoJson}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[#F2F5F7]/15 text-xs text-[#F2F5F7] hover:bg-[#25394A] cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[var(--field-border)] text-xs text-[var(--field-ink)] hover:bg-[var(--field-active)] cursor-pointer"
         >
-          <Download className="w-3.5 h-3.5 text-[#32B88A]" />
+          <Download className="w-3.5 h-3.5 text-[var(--field-success)]" />
           Export GeoJSON (Sensitive Stripped)
         </button>
       </div>
 
       {mapLibreError && (
-        <p className="text-xs text-[#F4B942] flex items-center gap-1.5">
+        <p className="text-xs text-[var(--field-amber)] flex items-center gap-1.5">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
           <span>{mapLibreError}</span>
         </p>
@@ -345,7 +344,7 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
       {/* Map Viewport + Side Inspector */}
       <div className={`grid gap-4 ${compact ? 'lg:grid-cols-3' : 'lg:grid-cols-12'}`}>
         <div
-          className={`relative bg-[#0B141D] border border-[#F2F5F7]/15 rounded-lg overflow-hidden ${
+          className={`relative bg-[var(--field-inset)] border border-[var(--field-border)] rounded-md overflow-hidden ${
             compact ? 'lg:col-span-2 min-h-[320px]' : 'lg:col-span-8 min-h-[420px]'
           }`}
         >
@@ -367,14 +366,13 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
               </defs>
               <rect width="840" height="420" fill="url(#rgGrid)" />
 
-              {/* Simulated river corridor visual guide */}
-              <path
+              {mode === 'simulation' && <path
                 d="M 40 280 Q 260 220, 440 245 T 810 155"
                 fill="none"
                 stroke="rgba(56, 189, 248, 0.22)"
                 strokeWidth="18"
                 strokeLinecap="round"
-              />
+              />}
 
               {/* Relief Zones */}
               {dataset.zones.map((z) => {
@@ -471,17 +469,19 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
 
               {/* Relief Centres */}
               {visibleCenters.map((c: ReliefCenter) => {
+                const { lat, lng } = c.location;
+                if (lat === null || lng === null) return null;
                 const coords =
                   c.visibilityTier === 'sensitive' && !revealSensitive
-                    ? coarsenCoordinates(c.location.lat, c.location.lng)
-                    : c.location;
+                    ? coarsenCoordinates(lat, lng)
+                    : { lat, lng };
                 const p = project(coords.lat, coords.lng);
                 const isSensitive = c.visibilityTier === 'sensitive';
                 return (
                   <g key={c.centerId}>
                     <circle
-                      cx={p.x + 18}
-                      cy={p.y - 10}
+                      cx={p.x}
+                      cy={p.y}
                       r={isSensitive ? 6 : 4.5}
                       fill={isSensitive ? '#E56860' : '#32B88A'}
                       stroke="#101C28"
@@ -495,7 +495,7 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
           )}
 
           {/* Legend & Attribution */}
-          <div className="cc-glass absolute bottom-2.5 left-2.5 right-2.5 px-3 py-1.5 rounded-md flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#B6C3CE]">
+          <div className="field-map-overlay absolute bottom-2.5 left-2.5 right-2.5 px-3 py-1.5 rounded-md flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--field-muted)]">
             <div className="flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-sm bg-[#32B88A]" /> Low U / Centre
@@ -507,11 +507,11 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
                 <span className="w-2.5 h-2.5 rounded-sm bg-[#E56860]" /> Cut-off
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-[#64748B]" /> Unassessed
+                <span className="w-2.5 h-2.5 rounded-sm bg-[var(--field-control-border)]" /> Unassessed
               </span>
               {authorizedView && (
                 <span className="inline-flex items-center gap-1">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-[#38BDF8]" /> Warehouse
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--field-control-border)]" /> Warehouse
                 </span>
               )}
             </div>
@@ -523,7 +523,7 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
 
         {/* Selected Zone Inspector */}
         <div
-          className={`bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-4 flex flex-col justify-between gap-4 ${
+          className={`bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-4 flex flex-col justify-between gap-4 ${
             compact ? 'lg:col-span-1' : 'lg:col-span-4'
           }`}
         >
@@ -531,10 +531,10 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="text-[11px] font-mono text-[#B6C3CE]">
+                  <p className="text-[11px] font-mono text-[var(--field-muted)]">
                     {selectedZone.zoneId} · geohash {selectedZone.geohash}
                   </p>
-                  <h3 className="font-display font-semibold text-base text-[#F2F5F7] mt-0.5">
+                  <h3 className="font-display font-semibold text-base text-[var(--field-ink)] mt-0.5">
                     {lang === 'hi' ? selectedZone.nameHi : selectedZone.name}
                   </h3>
                 </div>
@@ -565,27 +565,27 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
                 const st = zoneStats.get(selectedZone.zoneId) ?? { r: 0, d: 0, c: 0, u: 0, reqCount: 0 };
                 return (
                   <div className="grid grid-cols-2 gap-2 pt-1 tabular-nums">
-                    <div className="bg-[#101C28] rounded p-2.5 border border-[#F2F5F7]/8">
-                      <p className="text-[11px] text-[#B6C3CE]">Verified R</p>
-                      <p className="font-mono text-base font-semibold text-[#F2F5F7]">
+                    <div className="bg-[var(--field-bg)] rounded p-2.5 border border-[var(--field-border)]">
+                      <p className="text-[11px] text-[var(--field-muted)]">Verified R</p>
+                      <p className="font-mono text-base font-semibold text-[var(--field-ink)]">
                         {formatNumber(st.r, lang)}
                       </p>
                     </div>
-                    <div className="bg-[#101C28] rounded p-2.5 border border-[#F2F5F7]/8">
-                      <p className="text-[11px] text-[#B6C3CE]">Unmet U</p>
-                      <p className="font-mono text-base font-semibold text-[#F4B942]">
+                    <div className="bg-[var(--field-bg)] rounded p-2.5 border border-[var(--field-border)]">
+                      <p className="text-[11px] text-[var(--field-muted)]">Unmet U</p>
+                      <p className="font-mono text-base font-semibold text-[var(--field-amber)]">
                         {formatNumber(st.u, lang)}
                       </p>
                     </div>
-                    <div className="bg-[#101C28] rounded p-2.5 border border-[#F2F5F7]/8">
-                      <p className="text-[11px] text-[#B6C3CE]">Delivered D</p>
-                      <p className="font-mono text-base font-semibold text-[#32B88A]">
+                    <div className="bg-[var(--field-bg)] rounded p-2.5 border border-[var(--field-border)]">
+                      <p className="text-[11px] text-[var(--field-muted)]">Delivered D</p>
+                      <p className="font-mono text-base font-semibold text-[var(--field-success)]">
                         {formatNumber(st.d, lang)}
                       </p>
                     </div>
-                    <div className="bg-[#101C28] rounded p-2.5 border border-[#F2F5F7]/8">
-                      <p className="text-[11px] text-[#B6C3CE]">Committed C</p>
-                      <p className="font-mono text-base font-semibold text-[#7DD3FC]">
+                    <div className="bg-[var(--field-bg)] rounded p-2.5 border border-[var(--field-border)]">
+                      <p className="text-[11px] text-[var(--field-muted)]">Committed C</p>
+                      <p className="font-mono text-base font-semibold text-[var(--field-muted)]">
                         {formatNumber(st.c, lang)}
                       </p>
                     </div>
@@ -593,39 +593,39 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
                 );
               })()}
 
-              <div className="text-xs text-[#B6C3CE] space-y-1 tabular-nums">
+              <div className="text-xs text-[var(--field-muted)] space-y-1 tabular-nums">
                 <p>
                   Affected est.:{' '}
-                  <span className="text-[#F2F5F7] font-mono">
+                  <span className="text-[var(--field-ink)] font-mono">
                     {formatNumber(selectedZone.estimatedAffectedPop, lang)}
                   </span>{' '}
                   · Remoteness:{' '}
-                  <span className="text-[#F2F5F7] font-mono">
+                  <span className="text-[var(--field-ink)] font-mono">
                     {(selectedZone.remotenessScore * 100).toFixed(0)}%
                   </span>
                 </p>
                 <p>
                   Freshness lag:{' '}
-                  <span className="text-[#F2F5F7] font-mono">
+                  <span className="text-[var(--field-ink)] font-mono">
                     {formatFreshnessHours(selectedZone.lastAssessedAt).toFixed(1)}h
                   </span>
                 </p>
               </div>
 
               {selectedZone.accessibilityStatus === 'unassessed' && (
-                <p className="text-xs text-[#F4B942] bg-[#101C28] border border-[#F4B942]/30 rounded p-2.5">
+                <p className="text-xs text-[var(--field-amber)] bg-[var(--field-bg)] border border-[var(--field-amber)] rounded p-2.5">
                   {t(lang, 'unassessedWarn')}
                 </p>
               )}
 
               {selectedZone.roadClosures.length > 0 && (
                 <div className="space-y-1.5">
-                  <p className="text-[11px] font-medium text-[#E56860] flex items-center gap-1">
+                  <p className="text-[11px] font-medium text-[var(--field-danger)] flex items-center gap-1">
                     <ShieldAlert className="w-3.5 h-3.5" />
                     Verified road closures ({selectedZone.roadClosures.length})
                   </p>
                   {selectedZone.roadClosures.map((rc) => (
-                    <p key={rc.id} className="text-xs text-[#B6C3CE] bg-[#101C28] rounded p-2">
+                    <p key={rc.id} className="text-xs text-[var(--field-muted)] bg-[var(--field-bg)] rounded p-2">
                       {rc.description}
                     </p>
                   ))}
@@ -634,10 +634,10 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
             </div>
           ) : null}
 
-          <div className="text-[11px] text-[#B6C3CE] border-t border-[#F2F5F7]/10 pt-3 flex items-start gap-1.5">
-            <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#32B88A]" />
+          <div className="text-[11px] text-[var(--field-muted)] border-t border-[var(--field-border)] pt-3 flex items-start gap-1.5">
+            <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--field-success)]" />
             <span>
-              4-tier location sensitivity enforced. {sensitiveCount} sensitive shelter masked from public views & GeoJSON exports. {t(lang, 'routeSafetyWarn')}
+              {t(lang, 'routeSafetyWarn')}
             </span>
           </div>
         </div>
@@ -645,17 +645,17 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
 
       {/* Synchronized Keyboard-Navigable Non-Map Table */}
       {!compact && (
-        <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 border-b border-[#F2F5F7]/10 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-display font-semibold text-sm text-[#F2F5F7]">
+        <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md overflow-hidden">
+          <div className="px-4 py-3 border-b border-[var(--field-border)] flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display font-semibold text-sm text-[var(--field-ink)]">
               Synchronized Relief Zone & Centre Table ({sortedZones.length} zones · {visibleCenters.length} visible centres)
             </h3>
-            <label className="inline-flex items-center gap-2 text-xs text-[#B6C3CE]">
+            <label className="inline-flex items-center gap-2 text-xs text-[var(--field-muted)]">
               <span>Sort by</span>
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as SortKey)}
-                className="bg-[#101C28] border border-[#F2F5F7]/15 rounded px-2 py-1 text-xs text-[#F2F5F7]"
+                className="bg-[var(--field-bg)] border border-[var(--field-border)] rounded px-2 py-1 text-xs text-[var(--field-ink)]"
               >
                 <option value="unmet">Unmet Demand (U)</option>
                 <option value="remoteness">Remoteness Score</option>
@@ -664,10 +664,10 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
               </select>
             </label>
           </div>
-          <div className="overflow-x-auto cc-scroll">
+          <div className="overflow-x-auto field-scroll">
             <table className="w-full text-left text-xs border-collapse tabular-nums">
               <thead>
-                <tr className="bg-[#101C28]/70 text-[#B6C3CE] border-b border-[#F2F5F7]/10">
+                <tr className="bg-[var(--field-bg)] text-[var(--field-muted)] border-b border-[var(--field-border)]">
                   <th className="py-2.5 px-4 font-medium">Zone</th>
                   <th className="py-2.5 px-3 font-medium">Access</th>
                   <th className="py-2.5 px-3 font-medium text-right">Pop.</th>
@@ -686,11 +686,11 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
                     <tr
                       key={z.zoneId}
                       onClick={() => setSelectedZoneId(z.zoneId)}
-                      className={`cursor-pointer cc-transition ${
-                        active ? 'bg-[#25394A]/90' : 'hover:bg-[#25394A]/40'
+                      className={`cursor-pointer field-transition ${
+                        active ? 'bg-[var(--field-active)]' : 'hover:bg-[var(--field-active)]'
                       }`}
                     >
-                      <td className="py-2.5 px-4 font-medium text-[#F2F5F7]">
+                      <td className="py-2.5 px-4 font-medium text-[var(--field-ink)]">
                         {lang === 'hi' ? z.nameHi : z.name}
                       </td>
                       <td className="py-2.5 px-3">
@@ -716,22 +716,22 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
                           }
                         />
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-[#B6C3CE]">
+                      <td className="py-2.5 px-3 text-right font-mono text-[var(--field-muted)]">
                         {formatNumber(z.estimatedAffectedPop, lang)}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-[#B6C3CE]">
+                      <td className="py-2.5 px-3 text-right font-mono text-[var(--field-muted)]">
                         {(z.remotenessScore * 100).toFixed(0)}%
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-[#F2F5F7]">
+                      <td className="py-2.5 px-3 text-right font-mono text-[var(--field-ink)]">
                         {formatNumber(st.r, lang)}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-[#32B88A]">
+                      <td className="py-2.5 px-3 text-right font-mono text-[var(--field-success)]">
                         {formatNumber(st.d, lang)}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-[#7DD3FC]">
+                      <td className="py-2.5 px-3 text-right font-mono text-[var(--field-muted)]">
                         {formatNumber(st.c, lang)}
                       </td>
-                      <td className="py-2.5 px-4 text-right font-mono font-semibold text-[#F4B942]">
+                      <td className="py-2.5 px-4 text-right font-mono font-semibold text-[var(--field-amber)]">
                         {formatNumber(st.u, lang)}
                       </td>
                     </tr>
@@ -743,9 +743,9 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
 
           {/* Relief Centres Freshness Strip */}
           {visibleCenters.length > 0 && (
-            <div className="px-4 py-3 border-t border-[#F2F5F7]/10 bg-[#101C28]/40 space-y-2">
-              <p className="text-xs font-medium text-[#B6C3CE] flex items-center gap-1.5">
-                <WarehouseIcon className="w-3.5 h-3.5 text-[#32B88A]" />
+            <div className="px-4 py-3 border-t border-[var(--field-border)] bg-[var(--field-bg)] space-y-2">
+              <p className="text-xs font-medium text-[var(--field-muted)] flex items-center gap-1.5">
+                <WarehouseIcon className="w-3.5 h-3.5 text-[var(--field-success)]" />
                 Visible Relief Centres ({visibleCenters.length})
               </p>
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -754,20 +754,21 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
                   return (
                     <div
                       key={c.centerId}
-                      className="bg-[#1B2C3B] border border-[#F2F5F7]/10 rounded p-2.5 text-xs space-y-1"
+                      className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded p-2.5 text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium text-[#F2F5F7] truncate">{c.name}</span>
-                        <span className="text-[11px] font-mono text-[#B6C3CE]">
+                        <span className="font-medium text-[var(--field-ink)] truncate">{c.name}</span>
+                        <span className="text-[11px] font-mono text-[var(--field-muted)]">
                           {c.reportedOccupancy}/{c.verifiedCapacity}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#B6C3CE] truncate">{c.location.addressText}</p>
+                      <p className="text-[11px] text-[var(--field-muted)]">{c.location.addressText}</p>
+                      {(c.location.lat === null || c.location.lng === null) && <p className="text-[11px] text-[var(--field-muted)]">{lang === 'hi' ? 'नक्शे की स्थिति प्रकाशित नहीं है।' : 'Map location is unavailable.'}</p>}
                       {stale && (
-                        <p className="text-[11px] text-[#F4B942]">{t(lang, 'staleOccupancyWarn')}</p>
+                        <p className="text-[11px] text-[var(--field-amber)]">{t(lang, 'staleOccupancyWarn')}</p>
                       )}
                       {c.visibilityTier === 'sensitive' && (
-                        <p className="text-[11px] text-[#E56860]">Sensitive safe space — coordinator unlocked</p>
+                        <p className="text-[11px] text-[var(--field-danger)]">Sensitive safe space — coordinator unlocked</p>
                       )}
                     </div>
                   );

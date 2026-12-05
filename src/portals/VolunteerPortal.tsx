@@ -11,6 +11,9 @@ export function VolunteerPortal() {
     mode,
     dataset,
     activeVolunteerUid,
+    authUser,
+    handleSignIn,
+    profile,
     saveVolunteerProfile,
     assignVolunteerTask,
     updateTaskAssignmentStatus,
@@ -20,19 +23,19 @@ export function VolunteerPortal() {
     () =>
       dataset.volunteers.find((v) => v.uid === activeVolunteerUid) ?? {
         uid: activeVolunteerUid,
-        displayName: 'Field Volunteer',
+        displayName: profile?.displayName ?? '',
         ageBracket: '18_plus' as const,
-        skills: ['warehouse', 'food_packaging', 'translation'],
+        skills: [],
         verifiedQualifications: [],
         languages: ['en', 'hi'],
         availabilitySlots: [],
-        preferredDistricts: ['Thanjavur', 'Tiruchirappalli'],
+        preferredDistricts: [],
         verificationStatus: 'pending' as const,
         activeAssignmentsCount: 0,
         maxConcurrentTasks: 2,
         safetyPolicyAcceptedAt: new Date().toISOString(),
       },
-    [dataset.volunteers, activeVolunteerUid]
+    [dataset.volunteers, activeVolunteerUid, profile?.displayName]
   );
 
   const [displayName, setDisplayName] = useState(currentProfile.displayName);
@@ -86,48 +89,48 @@ export function VolunteerPortal() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold text-[#F2F5F7] tracking-tight">
-            {t(lang, 'navVolunteer')} Portal
+          <h1 className="font-display text-2xl font-bold text-[var(--field-ink)] tracking-tight">
+            {lang === 'hi' ? 'स्वयंसेवी कार्य' : 'Volunteer assignments'}
           </h1>
-          <p className="text-xs text-[#B6C3CE] mt-1">
-            Deterministic ALG-005 matching · Shift overlap, age-bracket & hazardous-task safety gates
+          <p className="text-xs text-[var(--field-muted)] mt-1">
+            {lang === 'hi' ? 'अपने कार्य देखें और स्वयंसेवा का विवरण अपडेट करें।' : 'Review your assignments and update your volunteering details.'}
           </p>
         </div>
         {dataset.volunteers.length > 0 && (
           <button
             type="button"
             onClick={() => setShowRoster((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#F2F5F7]/15 text-xs text-[#F2F5F7] hover:bg-[#25394A] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[var(--field-border)] text-xs text-[var(--field-ink)] hover:bg-[var(--field-active)] cursor-pointer"
           >
-            <Users className="w-3.5 h-3.5 text-[#F4B942]" />
+            <Users className="w-3.5 h-3.5 text-[var(--field-amber)]" />
             {showRoster ? 'Hide Roster' : `Inspect Roster (${dataset.volunteers.length})`}
           </button>
         )}
       </div>
 
       {/* Hazardous Self-Assignment Hard-Block Notice */}
-      <div className="bg-[#1B2C3B] border border-[#F4B942]/40 rounded-lg p-3.5 flex items-start gap-2.5 text-xs">
-        <ShieldAlert className="w-4 h-4 text-[#F4B942] shrink-0 mt-0.5" />
-        <p className="text-[#B6C3CE] leading-relaxed">{t(lang, 'hazardousVolunteerNote')}</p>
+      <div className="bg-[var(--field-surface)] border border-[var(--field-amber)] rounded-md p-3.5 flex items-start gap-2.5 text-xs">
+        <ShieldAlert className="w-4 h-4 text-[var(--field-amber)] shrink-0 mt-0.5" />
+        <p className="text-[var(--field-muted)] leading-relaxed">{t(lang, 'hazardousVolunteerNote')}</p>
       </div>
 
+      {mode === 'live' && !authUser && <div className="field-open-section"><button type="button" className="field-button field-primary" onClick={() => void handleSignIn()}>{t(lang, 'signIn')}</button></div>}
       <div className="grid lg:grid-cols-12 gap-6">
         {/* Volunteer Profile Editor */}
-        <section className="lg:col-span-4 bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-5 space-y-4 h-fit">
+        <section className="lg:col-span-4 field-open-section space-y-4 h-fit">
           <div className="flex items-center justify-between">
-            <h2 className="font-display font-semibold text-base text-[#F2F5F7]">
+            <h2 className="font-display font-semibold text-base text-[var(--field-ink)]">
               Volunteer Profile
             </h2>
-            <StatusText
-              label={currentProfile.verificationStatus}
+            {dataset.volunteers.some((volunteer) => volunteer.uid === activeVolunteerUid) && <StatusText label={currentProfile.verificationStatus}
               tone={currentProfile.verificationStatus === 'verified' ? 'emerald' : 'amber'}
               icon={currentProfile.verificationStatus === 'verified' ? 'check' : 'clock'}
-            />
+            />}
           </div>
 
           <form onSubmit={handleSaveProfile} className="space-y-3 text-xs">
             <div>
-              <label htmlFor="vol-name" className="block text-[#B6C3CE] mb-1">
+              <label htmlFor="vol-name" className="block text-[var(--field-muted)] mb-1">
                 Display name
               </label>
               <input
@@ -135,27 +138,27 @@ export function VolunteerPortal() {
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full bg-[#101C28] border border-[#F2F5F7]/15 rounded-md px-3 py-2 text-sm text-[#F2F5F7]"
+                className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-sm text-[var(--field-ink)]"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label htmlFor="vol-age" className="block text-[#B6C3CE] mb-1">
+                <label htmlFor="vol-age" className="block text-[var(--field-muted)] mb-1">
                   Age bracket
                 </label>
                 <select
                   id="vol-age"
                   value={ageBracket}
                   onChange={(e) => setAgeBracket(e.target.value as '18_plus' | 'under_18')}
-                  className="w-full bg-[#101C28] border border-[#F2F5F7]/15 rounded-md px-2.5 py-2 text-xs text-[#F2F5F7]"
+                  className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-2.5 py-2 text-xs text-[var(--field-ink)]"
                 >
                   <option value="18_plus">18+ Adult</option>
                   <option value="under_18">Under 18 (Field Restricted)</option>
                 </select>
               </div>
               <div>
-                <label htmlFor="vol-max" className="block text-[#B6C3CE] mb-1">
+                <label htmlFor="vol-max" className="block text-[var(--field-muted)] mb-1">
                   Max concurrent tasks
                 </label>
                 <input
@@ -165,13 +168,13 @@ export function VolunteerPortal() {
                   max={5}
                   value={maxTasks}
                   onChange={(e) => setMaxTasks(e.target.value)}
-                  className="w-full bg-[#101C28] border border-[#F2F5F7]/15 rounded-md px-2.5 py-2 text-xs font-mono text-[#F2F5F7]"
+                  className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-2.5 py-2 text-xs font-mono text-[var(--field-ink)]"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="vol-skills" className="block text-[#B6C3CE] mb-1">
+              <label htmlFor="vol-skills" className="block text-[var(--field-muted)] mb-1">
                 Skills (comma-separated)
               </label>
               <input
@@ -179,12 +182,12 @@ export function VolunteerPortal() {
                 type="text"
                 value={skillsText}
                 onChange={(e) => setSkillsText(e.target.value)}
-                className="w-full bg-[#101C28] border border-[#F2F5F7]/15 rounded-md px-3 py-2 text-xs text-[#F2F5F7]"
+                className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-xs text-[var(--field-ink)]"
               />
             </div>
 
             <div>
-              <label htmlFor="vol-langs" className="block text-[#B6C3CE] mb-1">
+              <label htmlFor="vol-langs" className="block text-[var(--field-muted)] mb-1">
                 Languages
               </label>
               <input
@@ -192,12 +195,12 @@ export function VolunteerPortal() {
                 type="text"
                 value={languagesText}
                 onChange={(e) => setLanguagesText(e.target.value)}
-                className="w-full bg-[#101C28] border border-[#F2F5F7]/15 rounded-md px-3 py-2 text-xs text-[#F2F5F7]"
+                className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-xs text-[var(--field-ink)]"
               />
             </div>
 
             <div>
-              <label htmlFor="vol-dist" className="block text-[#B6C3CE] mb-1">
+              <label htmlFor="vol-dist" className="block text-[var(--field-muted)] mb-1">
                 Preferred districts
               </label>
               <input
@@ -205,26 +208,26 @@ export function VolunteerPortal() {
                 type="text"
                 value={districtsText}
                 onChange={(e) => setDistrictsText(e.target.value)}
-                className="w-full bg-[#101C28] border border-[#F2F5F7]/15 rounded-md px-3 py-2 text-xs text-[#F2F5F7]"
+                className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-xs text-[var(--field-ink)]"
               />
             </div>
 
             <button
-              type="submit"
-              className="w-full px-4 py-2 rounded-md bg-[#25394A] border border-[#F2F5F7]/15 text-xs font-semibold text-[#F2F5F7] hover:bg-[#2F475C] cursor-pointer"
+              type="submit" disabled={mode === 'live' && (!authUser || !dataset.settings.volunteerRegistration || dataset.settings.emergencySuspension)}
+              className="w-full px-4 py-2 rounded-md bg-[var(--field-active)] border border-[var(--field-border)] text-xs font-semibold text-[var(--field-ink)] hover:bg-[var(--field-inset)] cursor-pointer"
             >
               Save Profile & Safety Policy
             </button>
           </form>
 
           {currentProfile.verifiedQualifications.length > 0 && (
-            <div className="pt-3 border-t border-[#F2F5F7]/10 space-y-1.5">
-              <p className="text-[11px] font-medium text-[#32B88A] flex items-center gap-1">
+            <div className="pt-3 border-t border-[var(--field-border)] space-y-1.5">
+              <p className="text-[11px] font-medium text-[var(--field-success)] flex items-center gap-1">
                 <Award className="w-3.5 h-3.5" />
                 Verified qualifications
               </p>
               {currentProfile.verifiedQualifications.map((q) => (
-                <p key={q.code} className="text-xs text-[#B6C3CE]">
+                <p key={q.code} className="text-xs text-[var(--field-muted)]">
                   {q.label} <span className="font-mono text-[11px]">({q.code})</span>
                 </p>
               ))}
@@ -235,17 +238,17 @@ export function VolunteerPortal() {
         {/* Deterministic Task Matching Feed (ALG-005) */}
         <section className="lg:col-span-8 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-display font-semibold text-base text-[#F2F5F7]">
+            <h2 className="font-display font-semibold text-base text-[var(--field-ink)]">
               Task Matching Feed ({dataset.tasks.length} tasks)
             </h2>
-            <span className="text-xs text-[#B6C3CE] tabular-nums">
+            <span className="text-xs text-[var(--field-muted)] tabular-nums">
               Active workload: {currentProfile.activeAssignmentsCount}/{currentProfile.maxConcurrentTasks}
             </span>
           </div>
 
           {dataset.tasks.length === 0 ? (
-            <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-8 text-center text-sm text-[#B6C3CE]">
-              No active volunteer tasks published in {mode === 'live' ? 'Live Firebase' : 'this dataset'}.
+            <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-8 text-center text-sm text-[var(--field-muted)]">
+              {lang === 'hi' ? 'अभी कोई कार्य उपलब्ध नहीं है।' : 'No assignments are available.'}
             </div>
           ) : (
             <div className="space-y-3">
@@ -262,15 +265,15 @@ export function VolunteerPortal() {
                 return (
                   <div
                     key={task.taskId}
-                    className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-4 space-y-2.5"
+                    className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-4 space-y-2.5"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <p className="text-[11px] font-mono text-[#B6C3CE]">
+                        <p className="text-[11px] font-mono text-[var(--field-muted)]">
                           {task.category.replace(/_/g, ' ')} · {task.district} · Slots{' '}
                           {task.slotsFilled}/{task.slotsNeeded}
                         </p>
-                        <h3 className="font-display font-semibold text-sm text-[#F2F5F7] mt-0.5">
+                        <h3 className="font-display font-semibold text-sm text-[var(--field-ink)] mt-0.5">
                           {lang === 'hi' && task.titleHi ? task.titleHi : task.title}
                         </h3>
                       </div>
@@ -287,14 +290,14 @@ export function VolunteerPortal() {
                       )}
                     </div>
 
-                    <p className="text-xs text-[#B6C3CE] tabular-nums">
+                    <p className="text-xs text-[var(--field-muted)] tabular-nums">
                       Shift: {formatDateTime(task.shiftStart, lang)} → {formatDateTime(task.shiftEnd, lang)} ·
                       Languages: {task.requiredLanguages.join(', ') || 'Any'} ·
                       {task.minAge18 ? ' 18+ required' : ' All ages'}
                     </p>
 
                     {!evaluation.eligible && evaluation.blockingReasons.length > 0 && (
-                      <div className="bg-[#101C28] border border-[#E56860]/30 rounded p-2.5 text-xs text-[#E56860] space-y-0.5">
+                      <div className="bg-[var(--field-bg)] border border-[var(--field-danger)] rounded p-2.5 text-xs text-[var(--field-danger)] space-y-0.5">
                         {evaluation.blockingReasons.map((reason, idx) => (
                           <p key={idx} className="flex items-start gap-1.5">
                             <Ban className="w-3.5 h-3.5 shrink-0 mt-0.5" />
@@ -305,7 +308,7 @@ export function VolunteerPortal() {
                     )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <span className="text-[11px] font-mono text-[#B6C3CE]">
+                      <span className="text-[11px] font-mono text-[var(--field-muted)]">
                         lang {(evaluation.scoreBreakdown.languageOverlap * 100).toFixed(0)} · skill{' '}
                         {(evaluation.scoreBreakdown.skillMatch * 100).toFixed(0)} · dist{' '}
                         {(evaluation.scoreBreakdown.districtMatch * 100).toFixed(0)} · load{' '}
@@ -332,8 +335,8 @@ export function VolunteerPortal() {
 
           {/* My Active Assignments */}
           {myAssignments.length > 0 && (
-            <div className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg p-4 space-y-3">
-              <h3 className="font-display font-semibold text-sm text-[#F2F5F7]">
+            <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-4 space-y-3">
+              <h3 className="font-display font-semibold text-sm text-[var(--field-ink)]">
                 My Assignments ({myAssignments.length})
               </h3>
               <div className="space-y-2">
@@ -342,11 +345,11 @@ export function VolunteerPortal() {
                   return (
                     <div
                       key={a.assignmentId}
-                      className="bg-[#101C28] border border-[#F2F5F7]/10 rounded p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      className="bg-[var(--field-bg)] border border-[var(--field-border)] rounded p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
                     >
                       <div>
-                        <p className="font-medium text-[#F2F5F7]">{tk?.title ?? a.taskId}</p>
-                        <p className="text-[11px] text-[#B6C3CE] font-mono">
+                        <p className="font-medium text-[var(--field-ink)]">{tk?.title ?? a.taskId}</p>
+                        <p className="text-[11px] text-[var(--field-muted)] font-mono">
                           status: {a.status} {a.hoursLogged ? `· ${a.hoursLogged}h logged` : ''}
                         </p>
                       </div>
@@ -355,7 +358,7 @@ export function VolunteerPortal() {
                           <button
                             type="button"
                             onClick={() => updateTaskAssignmentStatus(a.assignmentId, 'active')}
-                            className="px-2.5 py-1 rounded bg-[#25394A] text-[#F2F5F7] cursor-pointer"
+                            className="px-2.5 py-1 rounded bg-[var(--field-active)] text-[var(--field-ink)] cursor-pointer"
                           >
                             Start Shift
                           </button>
@@ -372,7 +375,7 @@ export function VolunteerPortal() {
                           </button>
                         )}
                         {a.status === 'completed' && (
-                          <CheckCircle2 className="w-4 h-4 text-[#32B88A]" />
+                          <CheckCircle2 className="w-4 h-4 text-[var(--field-success)]" />
                         )}
                       </div>
                     </div>
@@ -386,14 +389,14 @@ export function VolunteerPortal() {
 
       {/* Optional 100-Volunteer Roster Preview */}
       {showRoster && dataset.volunteers.length > 0 && (
-        <section className="bg-[#1B2C3B] border border-[#F2F5F7]/12 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 border-b border-[#F2F5F7]/10 text-sm font-display font-semibold text-[#F2F5F7]">
+        <section className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md overflow-hidden">
+          <div className="px-4 py-3 border-b border-[var(--field-border)] text-sm font-display font-semibold text-[var(--field-ink)]">
             Simulated Volunteer Roster (showing 20 of {dataset.volunteers.length})
           </div>
-          <div className="overflow-x-auto cc-scroll">
+          <div className="overflow-x-auto field-scroll">
             <table className="w-full text-left text-xs tabular-nums">
               <thead>
-                <tr className="bg-[#101C28]/70 text-[#B6C3CE] border-b border-[#F2F5F7]/10">
+                <tr className="bg-[var(--field-bg)] text-[var(--field-muted)] border-b border-[var(--field-border)]">
                   <th className="py-2 px-4">Volunteer</th>
                   <th className="py-2 px-3">Age</th>
                   <th className="py-2 px-3">Skills</th>
@@ -404,13 +407,13 @@ export function VolunteerPortal() {
               <tbody className="divide-y divide-[#F2F5F7]/8">
                 {dataset.volunteers.slice(0, 20).map((v) => (
                   <tr key={v.uid}>
-                    <td className="py-2 px-4 text-[#F2F5F7]">{v.displayName}</td>
-                    <td className="py-2 px-3 font-mono text-[#B6C3CE]">{v.ageBracket}</td>
-                    <td className="py-2 px-3 text-[#B6C3CE]">{v.skills.slice(0, 3).join(', ')}</td>
-                    <td className="py-2 px-3 font-mono text-[#32B88A]">
+                    <td className="py-2 px-4 text-[var(--field-ink)]">{v.displayName}</td>
+                    <td className="py-2 px-3 font-mono text-[var(--field-muted)]">{v.ageBracket}</td>
+                    <td className="py-2 px-3 text-[var(--field-muted)]">{v.skills.slice(0, 3).join(', ')}</td>
+                    <td className="py-2 px-3 font-mono text-[var(--field-success)]">
                       {v.verifiedQualifications.map((q) => q.code).join(', ') || '—'}
                     </td>
-                    <td className="py-2 px-3 text-right font-mono text-[#F2F5F7]">
+                    <td className="py-2 px-3 text-right font-mono text-[var(--field-ink)]">
                       {v.activeAssignmentsCount}/{v.maxConcurrentTasks}
                     </td>
                   </tr>
@@ -429,11 +432,11 @@ export function VolunteerPortal() {
           aria-label="Confirm safety policy"
           className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
         >
-          <div className="bg-[#1B2C3B] border border-[#F2F5F7]/15 rounded-lg max-w-md w-full p-5 space-y-4">
-            <h2 className="font-display font-semibold text-base text-[#F2F5F7]">
+          <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md max-w-md w-full p-5 space-y-4">
+            <h2 className="font-display font-semibold text-base text-[var(--field-ink)]">
               Safety Policy Acknowledgement
             </h2>
-            <p className="text-xs text-[#B6C3CE] leading-relaxed">
+            <p className="text-xs text-[var(--field-muted)] leading-relaxed">
               I confirm this is a non-hazardous support task, I meet the age and shift requirements,
               and I will report any unsafe field conditions directly to the local incident coordinator
               or call 112.
@@ -442,7 +445,7 @@ export function VolunteerPortal() {
               <button
                 type="button"
                 onClick={() => setConfirmTaskId(null)}
-                className="px-3 py-1.5 rounded-md border border-[#F2F5F7]/20 text-xs text-[#F2F5F7] cursor-pointer"
+                className="px-3 py-1.5 rounded-md border border-[var(--field-border)] text-xs text-[var(--field-ink)] cursor-pointer"
               >
                 Cancel
               </button>

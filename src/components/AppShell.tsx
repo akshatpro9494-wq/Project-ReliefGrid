@@ -1,22 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle,
-  Bell,
-  Building2,
-  CloudOff,
-  Compass,
-  FlaskConical,
-  HeartHandshake,
-  LayoutDashboard,
-  LogIn,
-  LogOut,
-  Map as MapIcon,
-  Package,
-  RefreshCw,
-  ShieldCheck,
-  Users,
-  Wifi,
-  X,
+  AlertTriangle, Bell, Building2, CloudOff, Compass, Ellipsis, HeartHandshake, House,
+  LogIn, LogOut, MapPin, Package, Search, Settings, ShieldCheck, Users, Wifi, X,
 } from 'lucide-react';
 import type { PortalId } from '../domain/types';
 import { t, type TranslationKey } from '../i18n/translations';
@@ -24,360 +9,203 @@ import { useReliefGrid } from '../state/ReliefGridContext';
 import { PWAInstallButton } from './PWAInstallButton';
 import { SyncQueueDrawer } from './SyncQueueDrawer';
 
-const NAV_ITEMS: Array<{ id: PortalId; labelKey: TranslationKey; icon: typeof LayoutDashboard }> = [
-  { id: 'overview', labelKey: 'navOverview', icon: LayoutDashboard },
-  { id: 'map', labelKey: 'navMap', icon: MapIcon },
-  { id: 'citizen', labelKey: 'navCitizen', icon: HeartHandshake },
-  { id: 'volunteer', labelKey: 'navVolunteer', icon: Users },
-  { id: 'ngo', labelKey: 'navNgo', icon: Building2 },
-  { id: 'supplier', labelKey: 'navSupplier', icon: Package },
-  { id: 'admin', labelKey: 'navAdmin', icon: ShieldCheck },
-];
+const NAV_ITEMS = [
+  { id: 'overview', key: 'navOverview', Icon: House },
+  { id: 'citizen', key: 'navCitizen', Icon: HeartHandshake },
+  { id: 'map', key: 'navMap', Icon: MapPin },
+  { id: 'volunteer', key: 'navVolunteer', Icon: Users },
+  { id: 'ngo', key: 'navNgo', Icon: Building2 },
+  { id: 'supplier', key: 'navSupplier', Icon: Package },
+  { id: 'admin', key: 'navAdmin', Icon: ShieldCheck },
+] satisfies Array<{ id: PortalId; key: TranslationKey; Icon: typeof House }>;
+
+type Appearance = 'system' | 'light' | 'dark';
+type Panel = 'preferences' | 'navigation' | 'notifications' | 'search';
+
+function savedAppearance(): Appearance {
+  const stored = document.documentElement.dataset.appearance;
+  return stored === 'light' || stored === 'dark' ? stored : 'system';
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const {
-    portal,
-    setPortal,
-    lang,
-    setLang,
-    mode,
-    enterSimulation,
-    exitSimulation,
-    dataset,
-    authUser,
-    profile,
-    handleSignIn,
-    handleSignOut,
-    isOnline,
-    outbox,
-    setSyncDrawerOpen,
-    toast,
-    dismissToast,
-    markNotificationRead,
+    portal, setPortal, lang, setLang, mode, enterSimulation, exitSimulation, resetSimulation,
+    dataset, authUser, profile, incidentCoordinator, authLoading, handleSignIn, handleSignOut, isOnline, outbox,
+    setSyncDrawerOpen, toast, dismissToast, markNotificationRead,
   } = useReliefGrid();
+  const [appearance, setAppearance] = useState<Appearance>(savedAppearance);
+  const [panel, setPanel] = useState<Panel>('navigation');
+  const [query, setQuery] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const main = useRef<HTMLElement>(null);
+  const hi = lang === 'hi';
+  const showAdmin = mode === 'simulation' || Boolean(profile && profile.status === 'active' && (profile.isPlatformAdmin || incidentCoordinator));
+  const navigation = NAV_ITEMS.filter(({ id }) => id !== 'admin' || showAdmin);
+  const pending = outbox.filter(({ syncState }) => syncState !== 'server_accepted').length;
+  const unread = dataset.notifications.filter(({ read }) => !read).length;
+  const pageTitle = portal === 'overview' ? 'ReliefGrid' : `${t(lang, NAV_ITEMS.find(({ id }) => id === portal)!.key)} | ReliefGrid`;
 
-  const [notifOpen, setNotifOpen] = useState(false);
+  useEffect(() => {
+    document.documentElement.dataset.appearance = appearance;
+    try { localStorage.setItem('rg_appearance', appearance); } catch { /* Theme remains active in memory. */ }
+  }, [appearance]);
 
-  const pendingSyncCount = outbox.filter((o) => o.syncState !== 'server_accepted').length;
-  const unreadNotifs = dataset.notifications.filter((n) => !n.read);
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.title = pageTitle;
+  }, [lang, pageTitle]);
+
+  useEffect(() => {
+    if (panel === 'search' && dialog.current?.open) search.current?.focus();
+  }, [panel]);
+
+  const open = (next: Panel) => {
+    setPanel(next);
+    setQuery('');
+    if (!dialog.current?.open) dialog.current?.showModal();
+    if (next === panel && next === 'search') search.current?.focus();
+  };
+
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.defaultPrevented) {
+        event.preventDefault();
+        setPanel('search');
+        setQuery('');
+        if (!dialog.current?.open) dialog.current?.showModal();
+        search.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
+
+  const navigate = (id: PortalId) => {
+    dialog.current?.close();
+    if (portal === id) return;
+    setPortal(id);
+    window.scrollTo(0, 0);
+    main.current?.focus({ preventScroll: true });
+  };
+
+  const panelTitles: Record<Panel, string> = {
+    preferences: hi ? 'पसंद' : 'Preferences',
+    navigation: hi ? 'सभी अनुभाग' : 'All sections',
+    notifications: hi ? 'सूचनाएँ' : 'Notifications',
+    search: hi ? 'अनुभाग खोजें' : 'Find a section',
+  };
 
   return (
-    <div className="min-h-screen bg-[#101C28] text-[#F2F5F7] flex flex-col">
-      {/* Persistent Simulation Banner (ONLY when in isolated simulation sandbox) */}
-      {mode === 'simulation' && (
-        <div
-          role="status"
-          className="bg-[#F4B942] text-[#101C28] px-4 py-1.5 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 z-40"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <FlaskConical className="w-3.5 h-3.5 shrink-0" />
-            {t(lang, 'simBanner')}
-          </span>
-          <button
-            type="button"
-            onClick={exitSimulation}
-            className="underline font-bold hover:opacity-80 cursor-pointer"
-          >
-            {t(lang, 'exitSim')}
-          </button>
+    <div className="field-shell">
+      <a className="field-skip" href="#main-content">{hi ? 'मुख्य सामग्री पर जाएँ' : 'Skip to content'}</a>
+      {import.meta.env.DEV && mode === 'simulation' && (
+        <div className="field-notice" role="status">
+          <span>{t(lang, 'simBanner')}</span>
+          <button type="button" onClick={resetSimulation}>{hi ? 'रीसेट करें' : 'Reset scenario'}</button>
+          <button type="button" onClick={exitSimulation}>{t(lang, 'exitSim')}</button>
         </div>
       )}
-
-      {/* Emergency Suspension Banner (ONLY when admin activates suspension) */}
       {dataset.settings.emergencySuspension && (
-        <div
-          role="alert"
-          className="bg-[#B93830] text-[#F2F5F7] px-4 py-2 text-xs font-semibold flex items-center gap-2 z-40"
-        >
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{dataset.settings.suspensionBanner || t(lang, 'suspendedBanner')}</span>
-        </div>
+        <div className="field-notice field-critical" role="alert"><AlertTriangle size={18} aria-hidden="true" /> {dataset.settings.suspensionBanner || t(lang, 'suspendedBanner')}</div>
       )}
 
-      <div className="flex-1 flex min-w-0">
-        {/* Desktop Sidebar (248px) */}
-        <aside
-          aria-label="Primary navigation"
-          className={`hidden lg:flex lg:flex-col lg:w-[248px] lg:shrink-0 lg:sticky lg:top-0 ${
-            mode === 'simulation' ? 'lg:h-[calc(100vh-2rem)]' : 'lg:h-screen'
-          } bg-[#0B141D] border-r border-[#F2F5F7]/10`}
-        >
-          <div className="px-5 py-4 border-b border-[#F2F5F7]/10">
-            <button
-              type="button"
-              onClick={() => setPortal('overview')}
-              className="flex items-center gap-2.5 text-left cursor-pointer w-full"
-            >
-              <span className="w-8 h-8 rounded-md bg-[#F4B942] text-[#101C28] flex items-center justify-center shrink-0">
-                <Compass className="w-5 h-5" />
-              </span>
-              <span className="min-w-0">
-                <span className="block font-display font-bold text-base tracking-tight text-[#F2F5F7]">
-                  {t(lang, 'brand')}
-                </span>
-                <span className="block text-[11px] text-[#B6C3CE] truncate">
-                  {mode === 'simulation' ? t(lang, 'simMode') : t(lang, 'liveMode')}
-                </span>
-              </span>
-            </button>
-          </div>
-
-          <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-            {NAV_ITEMS.map(({ id, labelKey, icon: Icon }) => {
-              const active = portal === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setPortal(id)}
-                  aria-current={active ? 'page' : undefined}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium cc-transition cursor-pointer ${
-                    active
-                      ? 'bg-[#25394A] text-[#F2F5F7]'
-                      : 'text-[#B6C3CE] hover:bg-[#1B2C3B] hover:text-[#F2F5F7]'
-                  }`}
-                >
-                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#F4B942]' : ''}`} />
-                  <span>{t(lang, labelKey)}</span>
-                </button>
-              );
-            })}
+      <header className="field-header">
+        <div className="field-header-inner">
+          <button type="button" className="field-brand" onClick={() => navigate('overview')}>
+            <span><Compass size={20} aria-hidden="true" /></span>ReliefGrid
+          </button>
+          <nav className="field-desktop-nav" aria-label={hi ? 'मुख्य अनुभाग' : 'Primary navigation'}>
+            {navigation.filter(({ id }) => id !== 'overview').map(({ id, key }) => (
+              <button type="button" key={id} aria-current={id === portal ? 'page' : undefined} onClick={() => navigate(id)}>{t(lang, key)}</button>
+            ))}
           </nav>
-
-          <div className="p-4 border-t border-[#F2F5F7]/10 space-y-3">
-            {mode === 'live' ? (
-              <button
-                type="button"
-                onClick={enterSimulation}
-                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md border border-[#F4B942]/45 text-xs font-semibold text-[#F4B942] hover:bg-[#F4B942]/10 cursor-pointer"
-              >
-                <FlaskConical className="w-3.5 h-3.5" />
-                {t(lang, 'launchSim')}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={exitSimulation}
-                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md border border-[#F2F5F7]/20 text-xs font-medium text-[#F2F5F7] hover:bg-[#25394A] cursor-pointer"
-              >
-                {t(lang, 'exitSim')}
+          <div className="field-tools">
+            {portal !== 'overview' && (
+              <button type="button" className="field-icon field-search" aria-label={panelTitles.search} title={`${panelTitles.search} (Ctrl+K)`} onClick={() => open('search')}><Search size={18} aria-hidden="true" /></button>
+            )}
+            {portal !== 'overview' && (
+              <button type="button" className="field-icon" title={t(lang, 'syncQueue')} aria-label={`${t(lang, 'syncQueue')} · ${t(lang, isOnline ? 'online' : 'offline')}${pending ? ` · ${pending}` : ''}`} onClick={() => setSyncDrawerOpen(true)}>
+                {isOnline ? <Wifi size={18} aria-hidden="true" /> : <CloudOff size={18} aria-hidden="true" />}
+                {pending > 0 && <span className="field-tool-count">{pending}</span>}
               </button>
             )}
-            <p className="text-[11px] text-[#B6C3CE] leading-snug">
-              Emergency helpline: <span className="font-mono text-[#F2F5F7]">112</span> · NDRF{' '}
-              <span className="font-mono text-[#F2F5F7]">011-24363260</span>
-            </p>
+            {authUser && (
+              <button type="button" className="field-icon" aria-label={`${panelTitles.notifications} (${unread})`} title={panelTitles.notifications} onClick={() => open('notifications')}>
+                <Bell size={18} aria-hidden="true" />{unread > 0 && <span className="field-tool-count">{unread}</span>}
+              </button>
+            )}
+            <button type="button" className="field-icon" aria-label={panelTitles.preferences} title={panelTitles.preferences} onClick={() => open('preferences')}><Settings size={18} aria-hidden="true" /></button>
+              <button type="button" className="field-account" disabled={authLoading} aria-label={t(lang, authUser ? 'signOut' : 'signIn')} onClick={() => void (authUser ? handleSignOut() : handleSignIn())}>
+                {authUser ? <LogOut size={17} aria-hidden="true" /> : <LogIn size={17} aria-hidden="true" />}
+                <span>{authUser ? t(lang, 'signOut') : hi ? 'साइन इन' : 'Sign in'}</span>
+              </button>
           </div>
-        </aside>
-
-        {/* Main Column */}
-        <div className="flex-1 flex flex-col min-w-0">
-          {/* Single-Row Top Bar */}
-          <header className="sticky top-0 z-30 h-14 bg-[#101C28]/95 backdrop-blur border-b border-[#F2F5F7]/10 px-4 lg:px-6 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <button
-                type="button"
-                onClick={() => setPortal('overview')}
-                className="lg:hidden inline-flex items-center gap-2 font-display font-bold text-sm text-[#F2F5F7] cursor-pointer"
-              >
-                <span className="w-6 h-6 rounded bg-[#F4B942] text-[#101C28] flex items-center justify-center">
-                  <Compass className="w-4 h-4" />
-                </span>
-                <span>{t(lang, 'brand')}</span>
-              </button>
-              <div className="hidden lg:block min-w-0">
-                <p className="text-xs text-[#B6C3CE] truncate">
-                  {dataset.incident
-                    ? `${lang === 'hi' ? dataset.incident.titleHi : dataset.incident.title} · ${dataset.incident.officialReference}`
-                    : t(lang, 'tagline')}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <PWAInstallButton />
-
-              {/* EN / HI Toggle */}
-              <div
-                role="group"
-                aria-label="Language"
-                className="inline-flex rounded-md border border-[#F2F5F7]/15 bg-[#0B141D] p-0.5 text-xs"
-              >
-                <button
-                  type="button"
-                  onClick={() => setLang('en')}
-                  className={`px-2 py-1 rounded font-medium cursor-pointer ${
-                    lang === 'en' ? 'bg-[#25394A] text-[#F2F5F7]' : 'text-[#B6C3CE]'
-                  }`}
-                >
-                  EN
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLang('hi')}
-                  className={`px-2 py-1 rounded font-medium cursor-pointer ${
-                    lang === 'hi' ? 'bg-[#25394A] text-[#F2F5F7]' : 'text-[#B6C3CE]'
-                  }`}
-                >
-                  हिं
-                </button>
-              </div>
-
-              {/* Offline Sync Queue Trigger */}
-              <button
-                type="button"
-                onClick={() => setSyncDrawerOpen(true)}
-                aria-label={`${t(lang, 'syncQueue')} (${pendingSyncCount} ${lang === 'hi' ? 'लंबित' : 'pending'})`}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[#F2F5F7]/15 text-xs font-medium text-[#F2F5F7] hover:bg-[#25394A] cursor-pointer tabular-nums"
-              >
-                {isOnline ? (
-                  <Wifi className="w-3.5 h-3.5 text-[#32B88A]" />
-                ) : (
-                  <CloudOff className="w-3.5 h-3.5 text-[#F4B942]" />
-                )}
-                <span className="hidden sm:inline">{t(lang, 'syncQueue')}</span>
-                {pendingSyncCount > 0 && (
-                  <span className="font-mono text-[#F4B942]">{pendingSyncCount}</span>
-                )}
-              </button>
-
-              {/* Notifications */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setNotifOpen((v) => !v)}
-                  aria-label={`Notifications (${unreadNotifs.length} unread)`}
-                  aria-expanded={notifOpen}
-                  className="p-1.5 rounded-md border border-[#F2F5F7]/15 text-[#B6C3CE] hover:bg-[#25394A] hover:text-[#F2F5F7] cursor-pointer relative"
-                >
-                  <Bell className="w-4 h-4" />
-                  {unreadNotifs.length > 0 && (
-                    <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#F4B942] text-[#101C28] text-[10px] font-bold flex items-center justify-center tabular-nums">
-                      {unreadNotifs.length}
-                    </span>
-                  )}
-                </button>
-                {notifOpen && (
-                  <div className="absolute right-0 mt-2 w-80 bg-[#1B2C3B] border border-[#F2F5F7]/15 rounded-lg shadow-xl p-3 space-y-2 z-50">
-                    <div className="flex items-center justify-between text-xs font-semibold text-[#F2F5F7]">
-                      <span>Operational Alerts</span>
-                      <button
-                        type="button"
-                        onClick={() => setNotifOpen(false)}
-                        aria-label="Close notifications"
-                        className="text-[#B6C3CE] hover:text-[#F2F5F7] cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    {dataset.notifications.length === 0 ? (
-                      <p className="text-xs text-[#B6C3CE] py-4 text-center">No active notifications.</p>
-                    ) : (
-                      <div className="max-h-64 overflow-y-auto cc-scroll space-y-2">
-                        {dataset.notifications.map((n) => (
-                          <button
-                            key={n.notificationId}
-                            type="button"
-                            onClick={() => markNotificationRead(n.notificationId)}
-                            className={`w-full text-left p-2 rounded border text-xs cursor-pointer ${
-                              n.read
-                                ? 'border-[#F2F5F7]/8 text-[#B6C3CE]'
-                                : 'border-[#F4B942]/35 bg-[#101C28] text-[#F2F5F7]'
-                            }`}
-                          >
-                            <p className="font-medium">{n.title}</p>
-                            <p className="text-[11px] text-[#B6C3CE] mt-0.5">{n.body}</p>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Google Auth Button */}
-              {authUser ? (
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  aria-label={t(lang, 'signOut')}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#25394A] text-xs font-medium text-[#F2F5F7] hover:bg-[#2F475C] cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5 text-[#B6C3CE]" />
-                  <span className="hidden md:inline max-w-[110px] truncate">
-                    {profile?.displayName || authUser.email}
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void handleSignIn()}
-                  aria-label={t(lang, 'signIn')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#F4B942] text-[#101C28] text-xs font-semibold hover:brightness-105 cursor-pointer"
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{t(lang, 'signIn')}</span>
-                </button>
-              )}
-            </div>
-          </header>
-
-          {/* Main Workspace */}
-          <main className="flex-1 px-4 lg:px-6 py-5 pb-20 lg:pb-8 max-w-[1440px] w-full mx-auto min-w-0">
-            {children}
-          </main>
         </div>
-      </div>
+      </header>
 
-      {/* Compact Mobile Bottom Navigation (52px height <= 15% of 844px viewport) */}
-      <nav
-        aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-[#0B141D]/98 border-t border-[#F2F5F7]/12 grid grid-cols-7"
-      >
-        {NAV_ITEMS.map(({ id, labelKey, icon: Icon }) => {
-          const active = portal === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setPortal(id)}
-              aria-current={active ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer ${
-                active ? 'text-[#F4B942]' : 'text-[#B6C3CE]'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span className="truncate max-w-full px-0.5">{t(lang, labelKey)}</span>
-            </button>
-          );
-        })}
+      <main id="main-content" ref={main} tabIndex={-1} className={`field-main ${portal === 'overview' ? 'field-public' : 'field-workspace'}`}>
+        {children}
+      </main>
+      <nav className="field-bottom-nav" aria-label={hi ? 'मोबाइल अनुभाग' : 'Mobile navigation'}>
+        {navigation.slice(0, 3).map(({ id, key, Icon }) => (
+          <button type="button" key={id} aria-current={id === portal ? 'page' : undefined} onClick={() => navigate(id)}><Icon size={19} aria-hidden="true" /><span>{t(lang, key)}</span></button>
+        ))}
+        <button type="button" aria-current={navigation.slice(3).some(({ id }) => id === portal) ? 'page' : undefined} onClick={() => open('navigation')}><Ellipsis size={19} aria-hidden="true" /><span>{hi ? 'और' : 'More'}</span></button>
       </nav>
 
-      {/* Toast Feedback */}
+      <dialog ref={dialog} className="field-dialog" aria-labelledby="field-panel-title" onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+        <div className="field-dialog-body">
+          <div className="field-dialog-heading">
+            <h2 id="field-panel-title">{panelTitles[panel]}</h2>
+            <button type="button" className="field-icon" aria-label={hi ? 'बंद करें' : 'Close'} onClick={() => dialog.current?.close()}><X size={20} aria-hidden="true" /></button>
+          </div>
+          {(panel === 'search' || panel === 'navigation') && (
+            <>
+              {panel === 'search' && <input ref={search} type="search" className="field-input" aria-label={panelTitles.search} value={query} onChange={(event) => setQuery(event.target.value)} />}
+              <div className="field-dialog-list">
+                {navigation.filter(({ key }) => panel !== 'search' || t(lang, key).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).map(({ id, key, Icon }) => (
+                  <button type="button" key={id} onClick={() => navigate(id)}><Icon size={18} aria-hidden="true" /> {t(lang, key)}</button>
+                ))}
+                {panel === 'search' && query.trim() && !navigation.some(({ key }) => t(lang, key).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) && <p role="status">{hi ? 'कोई अनुभाग नहीं मिला।' : 'No sections match your search.'}</p>}
+              </div>
+            </>
+          )}
+          {panel === 'preferences' && (
+            <div className="field-preferences">
+              <label>{hi ? 'भाषा' : 'Language'}
+                <select className="field-input" value={lang} onChange={(event) => setLang(event.target.value === 'hi' ? 'hi' : 'en')}>
+                  <option value="en">English</option><option value="hi">हिन्दी</option>
+                </select>
+              </label>
+              <label>{hi ? 'दिखावट' : 'Appearance'}
+                <select className="field-input" value={appearance} onChange={(event) => setAppearance(event.target.value as Appearance)}>
+                  <option value="system">{hi ? 'डिवाइस के अनुसार' : 'System'}</option>
+                  <option value="light">{hi ? 'हल्की' : 'Light'}</option>
+                  <option value="dark">{hi ? 'गहरी' : 'Dark'}</option>
+                </select>
+              </label>
+              <PWAInstallButton />
+              {import.meta.env.DEV && mode === 'live' && <button type="button" className="field-button" onClick={() => { void enterSimulation(); dialog.current?.close(); }}>{t(lang, 'launchSim')}</button>}
+            </div>
+          )}
+          {panel === 'notifications' && (
+            <div className="field-dialog-list">{dataset.notifications.length === 0
+              ? <p>{hi ? 'कोई नई सूचना नहीं है।' : 'No notifications to review.'}</p>
+              : dataset.notifications.map((notification) => (
+                <button type="button" key={notification.notificationId} onClick={() => markNotificationRead(notification.notificationId)}>
+                  <span><strong>{notification.title}</strong><small>{notification.body}</small></span>
+                  {!notification.read && <span className="field-unread">{hi ? 'नई' : 'Unread'}</span>}
+                </button>
+              ))}</div>
+          )}
+        </div>
+      </dialog>
       {toast && (
-        <div
-          role="status"
-          className={`fixed bottom-16 lg:bottom-5 right-4 z-50 max-w-sm px-4 py-3 rounded-lg border text-xs font-medium shadow-lg flex items-center gap-2.5 ${
-            toast.tone === 'emerald'
-              ? 'bg-[#101C28] border-[#32B88A]/60 text-[#F2F5F7]'
-              : toast.tone === 'amber'
-                ? 'bg-[#101C28] border-[#F4B942]/60 text-[#F2F5F7]'
-                : 'bg-[#101C28] border-[#E56860]/60 text-[#F2F5F7]'
-          }`}
-        >
-          <RefreshCw className="w-3.5 h-3.5 shrink-0 hidden" />
-          <span className="flex-1 leading-snug">{toast.text}</span>
-          <button
-            type="button"
-            onClick={dismissToast}
-            aria-label="Dismiss message"
-            className="text-[#B6C3CE] hover:text-[#F2F5F7] cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+        <div role={toast.tone === 'red' ? 'alert' : 'status'} className={`field-toast field-toast-${toast.tone}`}>
+          <span>{toast.text}</span><button type="button" className="field-icon" onClick={dismissToast} aria-label={hi ? 'संदेश बंद करें' : 'Dismiss message'}><X size={18} aria-hidden="true" /></button>
         </div>
       )}
-
       <SyncQueueDrawer />
     </div>
   );

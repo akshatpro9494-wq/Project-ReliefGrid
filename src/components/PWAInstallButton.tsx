@@ -67,10 +67,10 @@ export function PWAInstallButton() {
           if (canInstall) void promptInstall();
           else setShowIosGuide(true);
         }}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[#F2F5F7]/15 text-xs font-medium text-[#F2F5F7] hover:bg-[#25394A] cc-transition cursor-pointer"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[var(--field-border)] text-xs font-medium text-[var(--field-ink)] hover:bg-[var(--field-active)] field-transition cursor-pointer"
         aria-label={t(lang, 'installApp')}
       >
-        <Download className="w-3.5 h-3.5 text-[#F4B942]" />
+        <Download className="w-3.5 h-3.5 text-[var(--field-amber)]" />
         <span className="hidden sm:inline">{t(lang, 'installApp')}</span>
       </button>
 
@@ -81,23 +81,23 @@ export function PWAInstallButton() {
           aria-label="Install ReliefGrid on iOS"
           className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
         >
-          <div className="bg-[#1B2C3B] border border-[#F2F5F7]/15 rounded-lg max-w-sm w-full p-5 space-y-3">
+          <div className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md max-w-sm w-full p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="font-display font-semibold text-base text-[#F2F5F7]">
+              <h2 className="font-display font-semibold text-base text-[var(--field-ink)]">
                 {t(lang, 'installApp')}
               </h2>
               <button
                 type="button"
                 onClick={() => setShowIosGuide(false)}
                 aria-label="Close install instructions"
-                className="p-1 rounded hover:bg-[#25394A] text-[#B6C3CE] cursor-pointer"
+                className="p-1 rounded hover:bg-[var(--field-active)] text-[var(--field-muted)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-sm text-[#B6C3CE] leading-relaxed">
-              In Safari, tap <Share2 className="w-3.5 h-3.5 inline text-[#F4B942] mx-0.5" /> Share,
-              then choose <strong className="text-[#F2F5F7]">Add to Home Screen</strong> to install
+            <p className="text-sm text-[var(--field-muted)] leading-relaxed">
+              In Safari, tap <Share2 className="w-3.5 h-3.5 inline text-[var(--field-amber)] mx-0.5" /> Share,
+              then choose <strong className="text-[var(--field-ink)]">Add to Home Screen</strong> to install
               ReliefGrid for offline field access.
             </p>
           </div>

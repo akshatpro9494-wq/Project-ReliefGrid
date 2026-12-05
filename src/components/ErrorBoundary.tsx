@@ -34,24 +34,21 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('ReliefGrid boundary caught error:', error.message, info.componentStack);
+    if (import.meta.env.DEV) console.error('ReliefGrid interface error', error.name, info.componentStack);
   }
 
   render() {
     if (!this.state.hasError) return this.props.children;
     return (
-      <div className="min-h-screen bg-[#101C28] text-[#F2F5F7] flex items-center justify-center p-6">
-        <div className="max-w-lg w-full bg-[#1B2C3B] border border-[#E56860]/40 rounded-lg p-6 space-y-4">
-          <div className="flex items-center gap-3 text-[#E56860]">
+      <div className="min-h-screen bg-[var(--field-bg)] text-[var(--field-ink)] flex items-center justify-center p-6">
+        <div className="max-w-lg w-full bg-[var(--field-surface)] border border-[var(--field-danger)] rounded-md p-6 space-y-4">
+          <div className="flex items-center gap-3 text-[var(--field-danger)]">
             <AlertTriangle className="w-5 h-5 shrink-0" />
-            <h1 className="font-display text-lg font-semibold text-[#F2F5F7]">
+            <h1 className="font-display text-lg font-semibold text-[var(--field-ink)]">
               Unable to render this view
             </h1>
           </div>
-          <p className="text-sm text-[#B6C3CE] leading-relaxed">{this.state.message}</p>
-          {this.state.path && (
-            <p className="text-xs font-mono text-[#B6C3CE]/80">Resource path: {this.state.path}</p>
-          )}
+          <p className="text-sm text-[var(--field-muted)] leading-relaxed">Something interrupted this workspace. Try opening it again.</p>
           <div className="pt-2 flex items-center gap-3">
             <button
               type="button"
@@ -66,7 +63,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-4 py-2 rounded-md border border-[#F2F5F7]/20 text-sm text-[#F2F5F7] hover:bg-[#25394A] cursor-pointer"
+              className="px-4 py-2 rounded-md border border-[var(--field-border)] text-sm text-[var(--field-ink)] hover:bg-[var(--field-active)] cursor-pointer"
             >
               Reload app
             </button>

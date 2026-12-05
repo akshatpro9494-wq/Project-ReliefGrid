@@ -76,11 +76,15 @@ service cloud.firestore {
     function isIncidentMember(incidentId) {
       return isIncidentRole(incidentId, ['incident_coordinator', 'verifier', 'logistics_observer', 'responder']);
     }
+    // This document is writable only through separately authorized Google Cloud administration.
+    // Operational settings and application roles cannot grant institutional approval.
+    function isOperationallyAuthorized() {
+      return get(/databases/$(database)/documents/releaseControls/operations).data.institutionalApproval == true
+        && get(/databases/$(database)/documents/operationalSettings/global).data.emergencySuspension == false;
+    }
     function isOpsActive(flagName) {
-      return !exists(/databases/$(database)/documents/operationalSettings/global) || (
-        get(/databases/$(database)/documents/operationalSettings/global).data.emergencySuspension == false
-        && get(/databases/$(database)/documents/operationalSettings/global).data[flagName] == true
-      );
+      return isOperationallyAuthorized()
+        && get(/databases/$(database)/documents/operationalSettings/global).data[flagName] == true;
     }
 
     // ── Validation Blueprints (Pillar 2: Anti-Update-Gap) ────────────────────
@@ -644,14 +648,11 @@ service cloud.firestore {
 
     match /organizations/{orgId} {
       allow get: if isValidId(orgId) && (
-        existing().verificationStatus == 'verified'
-        || (isVerifiedUser() && existing().applicantUid == request.auth.uid)
+        (isVerifiedUser() && existing().applicantUid == request.auth.uid)
         || isActiveOrgMember(orgId)
         || isAdmin()
       );
-      allow list: if existing().verificationStatus == 'verified'
-        || (isVerifiedUser() && existing().applicantUid == request.auth.uid)
-        || isAdmin();
+      allow list: if isVerifiedUser() && (existing().applicantUid == request.auth.uid || isAdmin());
       allow create: if isVerifiedUser()
         && isValidId(orgId)
         && isValidOrganization(incoming(), orgId)
@@ -662,6 +663,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && isOpsActive('orgOnboarding');
       allow update: if isVerifiedUser()
+        && isOpsActive('orgOnboarding')
         && isValidId(orgId)
         && isValidOrganization(incoming(), orgId)
         && incoming().createdAt == existing().createdAt
@@ -689,6 +691,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && isOpsActive('orgOnboarding');
       allow update: if isVerifiedUser()
+        && isOpsActive('orgOnboarding')
         && isValidId(appId)
         && isValidOrgApplication(incoming(), appId)
         && incoming().createdAt == existing().createdAt
@@ -710,6 +713,7 @@ service cloud.firestore {
         || isAdmin()
       );
       allow create: if isVerifiedUser()
+        && isOperationallyAuthorized()
         && isValidId(memberId)
         && isValidOrgMember(incoming(), memberId)
         && incoming().createdAt == request.time
@@ -717,6 +721,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/organizations/$(incoming().orgId))
         && (isAdmin() || isOrgAdmin(incoming().orgId));
       allow update: if isVerifiedUser()
+        && isOperationallyAuthorized()
         && isValidId(memberId)
         && isValidOrgMember(incoming(), memberId)
         && incoming().createdAt == existing().createdAt
@@ -730,13 +735,14 @@ service cloud.firestore {
 
     match /incidents/{incidentId} {
       allow get: if isValidId(incidentId) && (
-        (existing().publicVisible == true && existing().status in ['active', 'recovery'])
+        (existing().publicVisible == true && existing().status in ['active', 'recovery'] && isOpsActive('publicIncidentInfo'))
         || isIncidentMember(incidentId)
         || isAdmin()
       );
-      allow list: if (existing().publicVisible == true && existing().status in ['active', 'recovery'])
+      allow list: if (existing().publicVisible == true && existing().status in ['active', 'recovery'] && isOpsActive('publicIncidentInfo'))
         || isAdmin();
       allow create: if isAdmin()
+        && isOperationallyAuthorized()
         && isValidId(incidentId)
         && isValidIncident(incoming(), incidentId)
         && incoming().status == 'draft'
@@ -744,6 +750,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
+        && isOperationallyAuthorized()
         && isValidId(incidentId)
         && isValidIncident(incoming(), incidentId)
         && incoming().createdAt == existing().createdAt
@@ -768,6 +775,7 @@ service cloud.firestore {
         || isAdmin()
       );
       allow create: if isVerifiedUser()
+        && isOperationallyAuthorized()
         && isValidId(membershipId)
         && isValidIncidentMembership(incoming(), membershipId)
         && incoming().createdAt == request.time
@@ -775,6 +783,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/incidents/$(incoming().incidentId))
         && (isAdmin() || isIncidentCoordinator(incoming().incidentId));
       allow update: if isVerifiedUser()
+        && isOperationallyAuthorized()
         && isValidId(membershipId)
         && isValidIncidentMembership(incoming(), membershipId)
         && incoming().createdAt == existing().createdAt
@@ -788,12 +797,13 @@ service cloud.firestore {
 
     match /reliefZones/{zoneId} {
       allow get: if isValidId(zoneId) && (
-        existing().visibilityTier == 'public'
+        (existing().visibilityTier == 'public' && isOpsActive('publicIncidentInfo'))
         || isIncidentMember(existing().incidentId)
         || isAdmin()
       );
-      allow list: if existing().visibilityTier == 'public' || isAdmin();
+      allow list: if (existing().visibilityTier == 'public' && isOpsActive('publicIncidentInfo')) || isAdmin();
       allow create: if isVerifiedUser()
+        && isOperationallyAuthorized()
         && isValidId(zoneId)
         && isValidReliefZone(incoming(), zoneId)
         && incoming().createdAt == request.time
@@ -801,6 +811,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/incidents/$(incoming().incidentId))
         && (isAdmin() || isIncidentCoordinator(incoming().incidentId));
       allow update: if isVerifiedUser()
+        && isOperationallyAuthorized()
         && isValidId(zoneId)
         && isValidReliefZone(incoming(), zoneId)
         && incoming().createdAt == existing().createdAt
@@ -814,12 +825,13 @@ service cloud.firestore {
     match /reliefCenters/{centerId} {
       // Sensitive shelters strictly hidden from public AND unassigned platform admins
       allow get: if isValidId(centerId) && (
-        (existing().publicVisible == true && existing().visibilityTier == 'public')
+        (existing().publicVisible == true && existing().visibilityTier == 'public' && isOpsActive('publicIncidentInfo'))
         || isActiveOrgMember(existing().orgId)
         || isIncidentCoordinator(existing().incidentId)
       );
-      allow list: if existing().publicVisible == true && existing().visibilityTier == 'public';
+      allow list: if existing().publicVisible == true && existing().visibilityTier == 'public' && isOpsActive('publicIncidentInfo');
       allow create: if isVerifiedUser()
+        && isOperationallyAuthorized()
         && isValidId(centerId)
         && isValidReliefCenter(incoming(), centerId)
         && incoming().createdAt == request.time
@@ -827,6 +839,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/incidents/$(incoming().incidentId))
         && (isIncidentCoordinator(incoming().incidentId) || (isOrgAdmin(incoming().orgId) && incoming().publicVisible == false));
       allow update: if isVerifiedUser()
+        && isOperationallyAuthorized()
         && isValidId(centerId)
         && isValidReliefCenter(incoming(), centerId)
         && incoming().createdAt == existing().createdAt
@@ -851,12 +864,12 @@ service cloud.firestore {
 
     match /requirements/{requirementId} {
       allow get: if isValidId(requirementId) && (
-        existing().verificationStatus == 'verified'
-        || isIncidentMember(existing().incidentId)
+        isIncidentMember(existing().incidentId)
         || isAdmin()
       );
-      allow list: if existing().verificationStatus == 'verified' || isAdmin();
+      allow list: if isVerifiedUser() && (isIncidentMember(existing().incidentId) || isAdmin());
       allow create: if isVerifiedUser()
+        && isOpsActive('allocationApprovals')
         && isValidId(requirementId)
         && isValidRequirement(incoming(), requirementId)
         && incoming().createdAt == request.time
@@ -864,6 +877,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/incidents/$(incoming().incidentId))
         && (isIncidentCoordinator(incoming().incidentId) || isAdmin());
       allow update: if isVerifiedUser()
+        && isOpsActive('allocationApprovals')
         && isValidId(requirementId)
         && isValidRequirement(incoming(), requirementId)
         && incoming().createdAt == existing().createdAt
@@ -881,6 +895,7 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(warehouseId) && (isActiveOrgMember(existing().orgId) || isAdmin());
       allow list: if isVerifiedUser() && (isActiveOrgMember(existing().orgId) || isAdmin());
       allow create: if isVerifiedUser()
+        && isOpsActive('liveCommitments')
         && isValidId(warehouseId)
         && isValidWarehouse(incoming(), warehouseId)
         && incoming().createdAt == request.time
@@ -888,6 +903,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/organizations/$(incoming().orgId))
         && (isOrgLogistics(incoming().orgId) || isAdmin());
       allow update: if isVerifiedUser()
+        && isOpsActive('liveCommitments')
         && isValidId(warehouseId)
         && isValidWarehouse(incoming(), warehouseId)
         && incoming().createdAt == existing().createdAt
@@ -902,6 +918,7 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(batchId) && (isActiveOrgMember(existing().orgId) || isAdmin());
       allow list: if isVerifiedUser() && (isActiveOrgMember(existing().orgId) || isAdmin());
       allow create: if isVerifiedUser()
+        && isOperationallyAuthorized()
         && isValidId(batchId)
         && isValidInventoryBatch(incoming(), batchId)
         && incoming().createdAt == request.time
@@ -909,6 +926,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/warehouses/$(incoming().warehouseId))
         && (isOrgLogistics(incoming().orgId) || isAdmin());
       allow update: if isVerifiedUser()
+        && isOperationallyAuthorized()
         && isValidId(batchId)
         && isValidInventoryBatch(incoming(), batchId)
         && incoming().createdAt == existing().createdAt
@@ -926,6 +944,7 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(movementId) && (isActiveOrgMember(existing().orgId) || isAdmin());
       allow list: if isVerifiedUser() && (isActiveOrgMember(existing().orgId) || isAdmin());
       allow create: if isVerifiedUser()
+        && isOperationallyAuthorized()
         && isValidId(movementId)
         && isValidInventoryMovement(incoming(), movementId)
         && exists(/databases/$(database)/documents/inventoryBatches/$(incoming().batchId))
@@ -951,6 +970,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && isOpsActive('liveCommitments');
       allow update: if isVerifiedUser()
+        && isOpsActive('liveCommitments')
         && isValidId(pledgeId)
         && isValidPledge(incoming(), pledgeId)
         && incoming().createdAt == existing().createdAt
@@ -979,6 +999,7 @@ service cloud.firestore {
       );
       allow list: if isVerifiedUser() && (isActiveOrgMember(existing().sourceOrgId) || isAdmin());
       allow create: if isVerifiedUser()
+        && isOpsActive('allocationApprovals')
         && isValidId(allocationId)
         && isValidAllocation(incoming(), allocationId)
         && incoming().proposedByUid == request.auth.uid
@@ -1017,6 +1038,7 @@ service cloud.firestore {
         && isOpsActive('allocationApprovals')
         && (isIncidentCoordinator(incoming().incidentId) || isAdmin());
       allow update: if isVerifiedUser()
+        && isOpsActive('allocationApprovals')
         && isValidId(reservationId)
         && isValidReservation(incoming(), reservationId)
         && incoming().createdAt == existing().createdAt
@@ -1051,6 +1073,7 @@ service cloud.firestore {
         && isOpsActive('dispatchManagement')
         && (isOrgLogistics(incoming().sourceOrgId) || isIncidentCoordinator(incoming().incidentId) || isAdmin());
       allow update: if isVerifiedUser()
+        && isOpsActive('dispatchManagement')
         && isValidId(consignmentId)
         && isValidConsignment(incoming(), consignmentId)
         && incoming().createdAt == existing().createdAt
@@ -1070,6 +1093,7 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(eventId) && (isIncidentMember(existing().incidentId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isVerifiedUser()
+        && isOpsActive('dispatchManagement')
         && isValidId(eventId)
         && isValidDeliveryEvent(incoming(), eventId)
         && exists(/databases/$(database)/documents/consignments/$(incoming().consignmentId))
@@ -1101,6 +1125,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && isOpsActive('volunteerRegistration');
       allow update: if isVerifiedUser()
+        && isOpsActive('volunteerRegistration')
         && isValidId(uid)
         && isValidVolunteerProfile(incoming(), uid)
         && incoming().createdAt == existing().createdAt
@@ -1127,12 +1152,14 @@ service cloud.firestore {
         || isAdmin()
       );
       allow create: if isVerifiedUser()
+        && isOpsActive('volunteerRegistration')
         && isValidId(taskId)
         && isValidTask(incoming(), taskId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (isOrgAdmin(incoming().orgId) || isIncidentCoordinator(incoming().incidentId) || isAdmin());
       allow update: if isVerifiedUser()
+        && isOpsActive('volunteerRegistration')
         && isValidId(taskId)
         && isValidTask(incoming(), taskId)
         && incoming().createdAt == existing().createdAt
@@ -1151,6 +1178,7 @@ service cloud.firestore {
       );
       allow list: if isVerifiedUser() && (existing().uid == request.auth.uid || isAdmin());
       allow create: if isVerifiedUser()
+        && isOpsActive('volunteerRegistration')
         && isValidId(assignmentId)
         && isValidTaskAssignment(incoming(), assignmentId)
         && incoming().createdAt == request.time
@@ -1164,6 +1192,7 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.isHazardousOrSpecialized == false)
         );
       allow update: if isVerifiedUser()
+        && isOpsActive('volunteerRegistration')
         && isValidId(assignmentId)
         && isValidTaskAssignment(incoming(), assignmentId)
         && incoming().createdAt == existing().createdAt
@@ -1199,6 +1228,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && isOpsActive('citizenRequests');
       allow update: if isVerifiedUser()
+        && isOpsActive('citizenRequests')
         && isValidId(requestId)
         && isValidAssistanceRequest(incoming(), requestId)
         && incoming().createdAt == existing().createdAt
@@ -1220,6 +1250,7 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(reviewId) && isIncidentVerifier(existing().incidentId);
       allow list: if isVerifiedUser() && isIncidentVerifier(existing().incidentId);
       allow create: if isVerifiedUser()
+        && isOpsActive('citizenRequests')
         && isValidId(reviewId)
         && isValidDuplicateReview(incoming(), reviewId)
         && incoming().decision == 'pending'
@@ -1227,6 +1258,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && isIncidentVerifier(incoming().incidentId);
       allow update: if isVerifiedUser()
+        && isOpsActive('citizenRequests')
         && isValidId(reviewId)
         && isValidDuplicateReview(incoming(), reviewId)
         && incoming().createdAt == existing().createdAt
@@ -1241,11 +1273,13 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(notificationId) && existing().recipientUid == request.auth.uid;
       allow list: if isVerifiedUser() && existing().recipientUid == request.auth.uid;
       allow create: if isVerifiedUser()
+        && isOperationallyAuthorized()
         && isValidId(notificationId)
         && isValidNotification(incoming(), notificationId)
         && incoming().createdAt == request.time
         && (incoming().recipientUid == request.auth.uid || isAdmin());
       allow update: if isVerifiedUser()
+        && isOperationallyAuthorized()
         && isValidId(notificationId)
         && isValidNotification(incoming(), notificationId)
         && incoming().createdAt == existing().createdAt
