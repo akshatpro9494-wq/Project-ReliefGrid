@@ -42,6 +42,7 @@ import {
   timingSafeEqual,
 } from './security';
 import type { ReliefGridWorkerEnv, WorkerExecutionContext } from './types';
+import { handleRequestPhoto } from './requestPhoto';
 
 declare const RELIEFGRID_EXERCISE_APIS: false | undefined;
 
@@ -137,6 +138,8 @@ export async function handleApiRequest(
   const firebaseEnabled = !production || env.RELIEFGRID_FIREBASE_ENABLED === 'true';
 
   try {
+    const photoRequest = /^\/api\/v1\/requests\/([a-zA-Z0-9_-]{1,128})\/photo$/.exec(pathname);
+    if (photoRequest) return await handleRequestPhoto(request, photoRequest[1], env, deps);
     // ── GET /api/health ───────────────────────────────────────────────────────
     if (pathname === '/api/health') {
       if (method === 'OPTIONS') return handlePreflight(request, env, 'GET, OPTIONS');
@@ -236,6 +239,7 @@ export async function handleApiRequest(
             firestoreAdapterMode: saCreds ? 'rest_v1_service_account' : 'client_sdk_with_rules_and_rest_passthrough',
             serviceAccountConfigured: Boolean(saCreds),
             storageBucketConfigured: storageConfigured,
+            privatePhotoStorageAvailable: firebaseEnabled && Boolean(env.REQUEST_PHOTOS),
             aiProvider,
             aiKeyConfigured,
             cronSecretConfigured: Boolean(env.CRON_SECRET && env.CRON_SECRET.trim().length > 0),
@@ -249,9 +253,9 @@ export async function handleApiRequest(
             storagePersistenceVerified: false,
           },
           operationalFlags: {
-            source: firebaseEnabled ? 'defaults_only' : 'informational_release',
-            institutionalActivation: firebaseEnabled ? 'unverified' : 'disabled',
-            publicIncidentInfo: firebaseEnabled && DEFAULT_LIVE_SETTINGS.publicIncidentInfo,
+            source: 'firestore_authoritative',
+            institutionalActivation: 'not_reported_by_worker',
+            publicIncidentInfo: false,
             citizenRequests: DEFAULT_LIVE_SETTINGS.citizenRequests,
             orgOnboarding: DEFAULT_LIVE_SETTINGS.orgOnboarding,
             volunteerRegistration: DEFAULT_LIVE_SETTINGS.volunteerRegistration,
@@ -376,7 +380,7 @@ export async function handleApiRequest(
     if (pathname === '/api/v1/allocations/recommend') {
       if (method === 'OPTIONS') return handlePreflight(request, env, 'POST, OPTIONS');
       if (method !== 'POST') return methodNotAllowed(request, env, 'POST, OPTIONS');
-      if (!firebaseEnabled) {
+      if (production) {
         return errorResponse(request, env, 503, 'OPERATIONS_DISABLED', 'Allocation workspaces are unavailable.');
       }
 
@@ -581,7 +585,7 @@ export async function handleApiRequest(
     if (pathname === '/api/v1/duplicates/score') {
       if (method === 'OPTIONS') return handlePreflight(request, env, 'POST, OPTIONS');
       if (method !== 'POST') return methodNotAllowed(request, env, 'POST, OPTIONS');
-      if (!firebaseEnabled) {
+      if (production) {
         return errorResponse(request, env, 503, 'OPERATIONS_DISABLED', 'Duplicate review is unavailable.');
       }
 
@@ -614,7 +618,7 @@ export async function handleApiRequest(
     if (pathname === '/api/v1/volunteers/match') {
       if (method === 'OPTIONS') return handlePreflight(request, env, 'POST, OPTIONS');
       if (method !== 'POST') return methodNotAllowed(request, env, 'POST, OPTIONS');
-      if (!firebaseEnabled) {
+      if (production) {
         return errorResponse(request, env, 503, 'OPERATIONS_DISABLED', 'Volunteer assignments are unavailable.');
       }
 

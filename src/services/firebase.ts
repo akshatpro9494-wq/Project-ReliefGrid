@@ -1,6 +1,7 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, getRedirectResult, GoogleAuthProvider, onAuthStateChanged, type Auth, type User } from 'firebase/auth';
+import { connectAuthEmulator, getAuth, getRedirectResult, GoogleAuthProvider, onAuthStateChanged, type Auth, type User } from 'firebase/auth';
 import {
+  connectFirestoreEmulator,
   doc,
   getDocFromServer,
   getFirestore,
@@ -47,14 +48,17 @@ export const FIREBASE_META = {
   authDomain: firebaseConfig.authDomain || '',
 };
 
-export const supportsSameOriginAuthRedirect = import.meta.env.VITE_FIREBASE_USE_SAME_ORIGIN_AUTH === 'true'
+const useEmulators = import.meta.env.DEV && import.meta.env.VITE_RELIEFGRID_EMULATORS === '1';
+export const supportsSameOriginAuthRedirect = !useEmulators && import.meta.env.VITE_FIREBASE_USE_SAME_ORIGIN_AUTH === 'true'
   && typeof window !== 'undefined' && window.location.protocol === 'https:';
 
 let app: FirebaseApp;
 if (getApps().length > 0) {
   app = getApp();
 } else {
-  app = initializeApp(supportsSameOriginAuthRedirect
+  app = initializeApp(useEmulators
+    ? { ...firebaseConfig, projectId: 'demo-reliefgrid', apiKey: 'demo-reliefgrid', authDomain: 'demo-reliefgrid.firebaseapp.com' }
+    : supportsSameOriginAuthRedirect
     ? { ...firebaseConfig, authDomain: window.location.host }
     : firebaseConfig);
 }
@@ -65,6 +69,10 @@ export const db: Firestore = firebaseConfig.firestoreDatabaseId
   : getFirestore(app);
 
 export const auth: Auth = getAuth(app);
+if (useEmulators) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+}
 export function watchAuth(onChange: (user: User | null) => void): () => void {
   return onAuthStateChanged(auth, onChange);
 }

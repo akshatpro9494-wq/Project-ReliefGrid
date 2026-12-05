@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle, Bell, Building2, CloudOff, Compass, Ellipsis, HeartHandshake, House,
-  LogIn, LogOut, MapPin, Package, Search, Settings, ShieldCheck, Users, Wifi, X,
+  LogIn, MapPin, Package, Search, Settings, ShieldCheck, UserRound, Users, Wifi, X,
 } from 'lucide-react';
 import type { PortalId } from '../domain/types';
 import { t, type TranslationKey } from '../i18n/translations';
@@ -30,7 +30,7 @@ function savedAppearance(): Appearance {
 export function AppShell({ children }: { children: ReactNode }) {
   const {
     portal, setPortal, lang, setLang, mode, enterSimulation, exitSimulation, resetSimulation,
-    dataset, authUser, profile, incidentCoordinator, authLoading, handleSignIn, handleSignOut, isOnline, outbox,
+    dataset, authUser, profile, incidentCoordinator, authLoading, handleSignIn, isOnline, outbox,
     setSyncDrawerOpen, toast, dismissToast, markNotificationRead,
   } = useReliefGrid();
   const [appearance, setAppearance] = useState<Appearance>(savedAppearance);
@@ -44,7 +44,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigation = NAV_ITEMS.filter(({ id }) => id !== 'admin' || showAdmin);
   const pending = outbox.filter(({ syncState }) => syncState !== 'server_accepted').length;
   const unread = dataset.notifications.filter(({ read }) => !read).length;
-  const pageTitle = portal === 'overview' ? 'ReliefGrid' : `${t(lang, NAV_ITEMS.find(({ id }) => id === portal)!.key)} | ReliefGrid`;
+  const accountLabel = hi ? 'मेरा खाता' : 'My account';
+  const pageTitle = portal === 'overview' ? 'ReliefGrid'
+    : `${portal === 'account' ? accountLabel : t(lang, NAV_ITEMS.find(({ id }) => id === portal)!.key)} | ReliefGrid`;
 
   useEffect(() => {
     document.documentElement.dataset.appearance = appearance;
@@ -136,9 +138,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               </button>
             )}
             <button type="button" className="field-icon" aria-label={panelTitles.preferences} title={panelTitles.preferences} onClick={() => open('preferences')}><Settings size={18} aria-hidden="true" /></button>
-              <button type="button" className="field-account" disabled={authLoading} aria-label={t(lang, authUser ? 'signOut' : 'signIn')} onClick={() => void (authUser ? handleSignOut() : handleSignIn())}>
-                {authUser ? <LogOut size={17} aria-hidden="true" /> : <LogIn size={17} aria-hidden="true" />}
-                <span>{authUser ? t(lang, 'signOut') : hi ? 'साइन इन' : 'Sign in'}</span>
+              <button type="button" className="field-account" disabled={authLoading && !authUser} aria-label={authUser ? accountLabel : t(lang, 'signIn')} onClick={() => authUser ? navigate('account') : void handleSignIn()}>
+                {authUser ? <UserRound size={17} aria-hidden="true" /> : <LogIn size={17} aria-hidden="true" />}
+                <span>{authUser ? accountLabel : hi ? 'साइन इन' : 'Sign in'}</span>
               </button>
           </div>
         </div>

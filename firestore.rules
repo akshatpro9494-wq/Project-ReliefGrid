@@ -36,7 +36,7 @@ service cloud.firestore {
     }
     function isAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email == 'akshatsingore@gmail.com' ||
+        request.auth.token.get('email', '') == 'akshatsingore@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -44,20 +44,15 @@ service cloud.firestore {
       return isVerifiedUser()
         && isValidId(orgId)
         && exists(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid))
-        && get(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid)).data.status == 'active';
+        && get(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid)).data.status == 'active'
+        && get(/databases/$(database)/documents/organizations/$(orgId)).data.verificationStatus == 'verified';
     }
     function isOrgAdmin(orgId) {
-      return isVerifiedUser()
-        && isValidId(orgId)
-        && exists(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid))
-        && get(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid)).data.status == 'active'
+      return isActiveOrgMember(orgId)
         && get(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid)).data.role == 'org_admin';
     }
     function isOrgLogistics(orgId) {
-      return isVerifiedUser()
-        && isValidId(orgId)
-        && exists(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid))
-        && get(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid)).data.status == 'active'
+      return isActiveOrgMember(orgId)
         && get(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid)).data.role in ['org_admin', 'warehouse_manager', 'dispatcher'];
     }
     function isIncidentRole(incidentId, roles) {
@@ -79,7 +74,9 @@ service cloud.firestore {
     // This document is writable only through separately authorized Google Cloud administration.
     // Operational settings and application roles cannot grant institutional approval.
     function isOperationallyAuthorized() {
-      return get(/databases/$(database)/documents/releaseControls/operations).data.institutionalApproval == true
+      return exists(/databases/$(database)/documents/releaseControls/operations)
+        && get(/databases/$(database)/documents/releaseControls/operations).data.institutionalApproval == true
+        && exists(/databases/$(database)/documents/operationalSettings/global)
         && get(/databases/$(database)/documents/operationalSettings/global).data.emergencySuspension == false;
     }
     function isOpsActive(flagName) {
@@ -116,7 +113,7 @@ service cloud.firestore {
 
     function isValidOrganization(data, orgId) {
       return data.keys().hasAll(['orgId', 'name', 'orgType', 'registrationNumber', 'verificationStatus', 'applicantUid', 'operatingDistricts', 'enrolledIncidentIds', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['orgId', 'name', 'orgType', 'registrationNumber', 'verificationStatus', 'applicantUid', 'verifiedByUid', 'operatingDistricts', 'contactEmail', 'contactPhone', 'enrolledIncidentIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['orgId', 'name', 'orgType', 'registrationNumber', 'verificationStatus', 'applicantUid', 'verifiedByUid', 'operatingDistricts', 'contactEmail', 'contactPhone', 'enrolledIncidentIds', 'sourceApplicationId', 'createdAt', 'updatedAt'])
         && data.orgId == orgId
         && isNonEmptyString(data.name, 160)
         && data.orgType in ['ngo', 'ddma_govt', 'municipal', 'supplier']
@@ -251,7 +248,7 @@ service cloud.firestore {
 
     function isValidRequirement(data, reqId) {
       return data.keys().hasAll(['requirementId', 'incidentId', 'zoneId', 'resourceId', 'baseUnit', 'periodKey', 'requestedQty', 'verifiedQty', 'deliveredQty', 'committedQty', 'unallocatedQty', 'priorityLevel', 'verificationStatus', 'version', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['requirementId', 'incidentId', 'zoneId', 'resourceId', 'category', 'baseUnit', 'periodKey', 'requestedQty', 'verifiedQty', 'deliveredQty', 'committedQty', 'unallocatedQty', 'priorityLevel', 'verificationStatus', 'verificationSource', 'verifiedByUid', 'version', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['requirementId', 'incidentId', 'zoneId', 'resourceId', 'category', 'baseUnit', 'periodKey', 'requestedQty', 'verifiedQty', 'deliveredQty', 'committedQty', 'unallocatedQty', 'priorityLevel', 'verificationStatus', 'verificationSource', 'verifiedByUid', 'version', 'lastReservationId', 'createdAt', 'updatedAt'])
         && data.requirementId == reqId
         && isValidId(data.incidentId)
         && isValidId(data.zoneId)
@@ -293,7 +290,7 @@ service cloud.firestore {
 
     function isValidInventoryBatch(data, batchId) {
       return data.keys().hasAll(['batchId', 'warehouseId', 'orgId', 'resourceId', 'baseUnit', 'lotCode', 'onHandQty', 'reservedQty', 'availableQty', 'dispatchedQty', 'damagedQty', 'expiredQty', 'condition', 'version', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['batchId', 'warehouseId', 'orgId', 'resourceId', 'baseUnit', 'lotCode', 'onHandQty', 'reservedQty', 'availableQty', 'incomingQty', 'dispatchedQty', 'damagedQty', 'expiredQty', 'condition', 'expiryIso', 'medicalAuthorized', 'version', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['batchId', 'warehouseId', 'orgId', 'resourceId', 'baseUnit', 'lotCode', 'onHandQty', 'reservedQty', 'availableQty', 'incomingQty', 'dispatchedQty', 'damagedQty', 'expiredQty', 'condition', 'expiryIso', 'medicalAuthorized', 'version', 'lastReservationId', 'intakeMovementId', 'createdAt', 'updatedAt'])
         && data.batchId == batchId
         && isValidId(data.warehouseId)
         && isValidId(data.orgId)
@@ -327,6 +324,17 @@ service cloud.firestore {
         && isOptionalString(data, 'referenceType', 40)
         && isOptionalString(data, 'referenceId', 128)
         && data.createdAt == request.time;
+    }
+
+    function inventoryIntakeMatchesMovement(data) {
+      let path = /databases/$(database)/documents/inventoryMovements/$(data.intakeMovementId);
+      let movement = getAfter(path).data;
+      return isValidId(data.intakeMovementId) && !exists(path)
+        && data.onHandQty > 0 && data.reservedQty == 0 && data.dispatchedQty == 0
+        && data.damagedQty == 0 && data.expiredQty == 0 && data.version == 1
+        && movement.movementType == 'intake' && movement.batchId == data.batchId
+        && movement.deltaOnHand == data.onHandQty
+        && movement.deltaReserved == 0 && movement.deltaDispatched == 0;
     }
 
     function isValidPledge(data, pledgeId) {
@@ -385,7 +393,7 @@ service cloud.firestore {
 
     function isValidReservation(data, resId) {
       return data.keys().hasAll(['reservationId', 'allocationId', 'incidentId', 'requirementId', 'sourceOrgId', 'reservedQty', 'status', 'version', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['reservationId', 'allocationId', 'incidentId', 'requirementId', 'sourceType', 'sourceId', 'sourceOrgId', 'reservedQty', 'dispatchedQty', 'deliveredQty', 'status', 'expiresIso', 'version', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['reservationId', 'allocationId', 'incidentId', 'requirementId', 'sourceType', 'sourceId', 'sourceOrgId', 'reservedQty', 'dispatchedQty', 'deliveredQty', 'status', 'expiresIso', 'version', 'createdAt', 'updatedAt', 'approvedByUid', 'idempotencyKey', 'proposedQty', 'approvalReason'])
         && data.reservationId == resId
         && isValidId(data.allocationId)
         && isValidId(data.incidentId)
@@ -399,6 +407,42 @@ service cloud.firestore {
         && isOptionalString(data, 'expiresIso', 40)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function reservationChangeBelongsTo(data, kind) {
+      let path = /databases/$(database)/documents/reservations/$(data.lastReservationId);
+      let reservation = getAfter(path).data;
+      return isValidId(data.lastReservationId) && !exists(path)
+        && reservation.status == 'active'
+        && ((kind == 'requirement' && reservation.requirementId == data.requirementId
+              && reservation.incidentId == data.incidentId
+              && data.committedQty - existing().committedQty == reservation.reservedQty)
+          || (kind == 'batch' && reservation.sourceId == data.batchId
+              && data.reservedQty - existing().reservedQty == reservation.reservedQty));
+    }
+
+    function isPairedReservation(data) {
+      let requirement = /databases/$(database)/documents/requirements/$(data.requirementId);
+      let batch = /databases/$(database)/documents/inventoryBatches/$(data.sourceId);
+      let beforeDemand = get(requirement).data;
+      let afterDemand = getAfter(requirement).data;
+      let beforeStock = get(batch).data;
+      let afterStock = getAfter(batch).data;
+      return data.reservationId == data.allocationId && data.sourceType == 'inventory_batch'
+        && data.dispatchedQty == 0 && data.deliveredQty == 0
+        && beforeDemand.incidentId == data.incidentId && beforeDemand.verificationStatus in ['verified', 'revised']
+        && beforeStock.resourceId == beforeDemand.resourceId && beforeStock.baseUnit == beforeDemand.baseUnit
+        && beforeStock.orgId == data.sourceOrgId && beforeStock.condition in ['new', 'good', 'usable_minor_wear']
+        && data.reservedQty <= beforeDemand.unallocatedQty && data.reservedQty <= beforeStock.availableQty
+        && afterDemand.lastReservationId == data.reservationId && afterStock.lastReservationId == data.reservationId
+        && afterDemand.committedQty == beforeDemand.committedQty + data.reservedQty
+        && afterDemand.unallocatedQty == beforeDemand.unallocatedQty - data.reservedQty
+        && afterDemand.committedQty + beforeDemand.deliveredQty <= beforeDemand.verifiedQty
+        && afterStock.reservedQty == beforeStock.reservedQty + data.reservedQty
+        && afterStock.availableQty == beforeStock.onHandQty - afterStock.reservedQty
+        && afterStock.availableQty >= 0
+        && data.approvedByUid == request.auth.uid
+        && isValidId(data.idempotencyKey) && data.proposedQty >= data.reservedQty;
     }
 
     function isValidConsignment(data, cnsId) {
@@ -601,11 +645,17 @@ service cloud.firestore {
 
     function isValidIdempotencyKey(data, keyHash) {
       return data.keys().hasAll(['keyHash', 'actorUid', 'endpoint', 'createdAt'])
-        && data.keys().hasOnly(['keyHash', 'actorUid', 'endpoint', 'createdAt'])
+        && data.keys().hasOnly(['keyHash', 'actorUid', 'endpoint', 'requestId', 'createdAt'])
         && data.keyHash == keyHash
         && data.actorUid == request.auth.uid
         && isNonEmptyString(data.endpoint, 120)
         && data.createdAt == request.time;
+    }
+
+    function citizenRequestMatchesOperation(data) {
+      let operation = getAfter(/databases/$(database)/documents/idempotencyKeys/$(data.clientOperationId)).data;
+      return operation.actorUid == request.auth.uid && operation.endpoint == 'assistanceRequests.create'
+        && operation.requestId == data.requestId;
     }
 
     // ── Collection Rules ─────────────────────────────────────────────────────
@@ -656,8 +706,12 @@ service cloud.firestore {
       allow create: if isVerifiedUser()
         && isValidId(orgId)
         && isValidOrganization(incoming(), orgId)
-        && incoming().applicantUid == request.auth.uid
-        && incoming().verificationStatus == 'pending_verification'
+        && ((incoming().applicantUid == request.auth.uid && incoming().verificationStatus == 'pending_verification')
+          || (isAdmin() && incoming().sourceApplicationId == orgId && incoming().verificationStatus == 'verified'
+            && incoming().verifiedByUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/organizationApplications/$(orgId)).data.createdOrgId == orgId
+            && getAfter(/databases/$(database)/documents/organizationApplications/$(orgId)).data.applicantUid == incoming().applicantUid
+            && getAfter(/databases/$(database)/documents/organizationApplications/$(orgId)).data.updatedAt == request.time))
         && incoming().enrolledIncidentIds.size() == 0
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -698,6 +752,11 @@ service cloud.firestore {
         && incoming().applicantUid == existing().applicantUid
         && incoming().updatedAt == request.time
         && isAdmin()
+        && existing().status in ['submitted', 'under_review']
+        && incoming().reviewedByUid == request.auth.uid
+        && (incoming().status != 'approved' || (
+          incoming().createdOrgId == appId && getAfter(/databases/$(database)/documents/organizations/$(appId)).data.verifiedByUid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/organizations/$(appId)).data.createdAt == request.time))
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedByUid', 'reviewNotes', 'createdOrgId', 'updatedAt']);
       allow delete: if false;
     }
@@ -878,16 +937,14 @@ service cloud.firestore {
         && (isIncidentCoordinator(incoming().incidentId) || isAdmin());
       allow update: if isVerifiedUser()
         && isOpsActive('allocationApprovals')
-        && isValidId(requirementId)
-        && isValidRequirement(incoming(), requirementId)
-        && incoming().createdAt == existing().createdAt
-        && incoming().incidentId == existing().incidentId
-        && incoming().resourceId == existing().resourceId
-        && incoming().baseUnit == existing().baseUnit
         && incoming().version == existing().version + 1
         && incoming().updatedAt == request.time
         && (isIncidentCoordinator(existing().incidentId) || isAdmin())
-        && incoming().diff(existing()).affectedKeys().hasOnly(['requestedQty', 'verifiedQty', 'deliveredQty', 'committedQty', 'unallocatedQty', 'priorityLevel', 'verificationStatus', 'verificationSource', 'verifiedByUid', 'version', 'updatedAt']);
+        && ((incoming().diff(existing()).affectedKeys().hasOnly(['committedQty', 'unallocatedQty', 'lastReservationId', 'version', 'updatedAt'])
+            && reservationChangeBelongsTo(incoming(), 'requirement'))
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['requestedQty', 'verifiedQty', 'unallocatedQty', 'priorityLevel', 'verificationStatus', 'verificationSource', 'verifiedByUid', 'version', 'updatedAt'])
+            && isValidRequirement(incoming(), requirementId)
+            && incoming().verifiedQty >= existing().deliveredQty + existing().committedQty));
       allow delete: if false;
     }
 
@@ -918,25 +975,22 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(batchId) && (isActiveOrgMember(existing().orgId) || isAdmin());
       allow list: if isVerifiedUser() && (isActiveOrgMember(existing().orgId) || isAdmin());
       allow create: if isVerifiedUser()
-        && isOperationallyAuthorized()
+        && isOpsActive('liveCommitments')
         && isValidId(batchId)
         && isValidInventoryBatch(incoming(), batchId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/warehouses/$(incoming().warehouseId))
+        && get(/databases/$(database)/documents/warehouses/$(incoming().warehouseId)).data.orgId == incoming().orgId
+        && inventoryIntakeMatchesMovement(incoming())
         && (isOrgLogistics(incoming().orgId) || isAdmin());
       allow update: if isVerifiedUser()
-        && isOperationallyAuthorized()
-        && isValidId(batchId)
-        && isValidInventoryBatch(incoming(), batchId)
-        && incoming().createdAt == existing().createdAt
-        && incoming().orgId == existing().orgId
-        && incoming().warehouseId == existing().warehouseId
-        && incoming().resourceId == existing().resourceId
         && incoming().version == existing().version + 1
         && incoming().updatedAt == request.time
-        && (isOrgLogistics(existing().orgId) || isAdmin())
-        && incoming().diff(existing()).affectedKeys().hasOnly(['onHandQty', 'reservedQty', 'availableQty', 'incomingQty', 'dispatchedQty', 'damagedQty', 'expiredQty', 'condition', 'version', 'updatedAt']);
+        && ((incoming().diff(existing()).affectedKeys().hasOnly(['reservedQty', 'availableQty', 'lastReservationId', 'version', 'updatedAt'])
+              && reservationChangeBelongsTo(incoming(), 'batch'))
+          || (isOpsActive('liveCommitments') && (isOrgLogistics(existing().orgId) || isAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['onHandQty', 'availableQty', 'incomingQty', 'damagedQty', 'expiredQty', 'condition', 'version', 'updatedAt'])
+            && isValidInventoryBatch(incoming(), batchId)));
       allow delete: if false;
     }
 
@@ -947,8 +1001,20 @@ service cloud.firestore {
         && isOperationallyAuthorized()
         && isValidId(movementId)
         && isValidInventoryMovement(incoming(), movementId)
-        && exists(/databases/$(database)/documents/inventoryBatches/$(incoming().batchId))
-        && (isOrgLogistics(incoming().orgId) || isAdmin());
+        && getAfter(/databases/$(database)/documents/inventoryBatches/$(incoming().batchId)).data.orgId == incoming().orgId
+        && ((incoming().movementType != 'reserve' && isOpsActive('liveCommitments')
+            && (incoming().movementType != 'intake' || (
+              !exists(/databases/$(database)/documents/inventoryBatches/$(incoming().batchId))
+              && getAfter(/databases/$(database)/documents/inventoryBatches/$(incoming().batchId)).data.intakeMovementId == movementId
+              && getAfter(/databases/$(database)/documents/inventoryBatches/$(incoming().batchId)).data.warehouseId == incoming().warehouseId
+            ))
+            && (isOrgLogistics(incoming().orgId) || isAdmin()))
+          || (incoming().movementType == 'reserve' && incoming().referenceId == movementId
+            && isOpsActive('allocationApprovals')
+            && !exists(/databases/$(database)/documents/reservations/$(movementId))
+            && getAfter(/databases/$(database)/documents/reservations/$(movementId)).data.sourceId == incoming().batchId
+            && getAfter(/databases/$(database)/documents/reservations/$(movementId)).data.reservedQty == incoming().deltaReserved
+            && incoming().deltaOnHand == 0 && incoming().deltaDispatched == 0));
       allow update, delete: if false; // Immutable append-only ledger
     }
 
@@ -993,38 +1059,26 @@ service cloud.firestore {
 
     match /allocations/{allocationId} {
       allow get: if isVerifiedUser() && isValidId(allocationId) && (
-        isActiveOrgMember(existing().sourceOrgId)
+        resource == null || isActiveOrgMember(existing().sourceOrgId)
         || isIncidentMember(existing().incidentId)
         || isAdmin()
       );
       allow list: if isVerifiedUser() && (isActiveOrgMember(existing().sourceOrgId) || isAdmin());
       allow create: if isVerifiedUser()
         && isOpsActive('allocationApprovals')
-        && isValidId(allocationId)
-        && isValidAllocation(incoming(), allocationId)
+        && isValidId(allocationId) && isValidAllocation(incoming(), allocationId)
         && incoming().proposedByUid == request.auth.uid
-        && incoming().status == 'proposed'
-        && incoming().approvedQty == 0
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/requirements/$(incoming().requirementId))
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && incoming().status == 'proposed' && incoming().approvedQty == 0
+        && get(/databases/$(database)/documents/requirements/$(incoming().requirementId)).data.incidentId == incoming().incidentId
         && (isOrgAdmin(incoming().sourceOrgId) || isIncidentCoordinator(incoming().incidentId) || isAdmin());
-      allow update: if isVerifiedUser()
-        && isValidId(allocationId)
-        && isValidAllocation(incoming(), allocationId)
-        && incoming().createdAt == existing().createdAt
-        && incoming().incidentId == existing().incidentId
-        && incoming().requirementId == existing().requirementId
-        && incoming().updatedAt == request.time
-        && isOpsActive('allocationApprovals')
-        && (isIncidentCoordinator(existing().incidentId) || isAdmin())
-        && incoming().diff(existing()).affectedKeys().hasOnly(['approvedQty', 'status', 'approvedByUid', 'overrideJustification', 'updatedAt']);
+      allow update: if false;
       allow delete: if false;
     }
 
     match /reservations/{reservationId} {
       allow get: if isVerifiedUser() && isValidId(reservationId) && (
-        isActiveOrgMember(existing().sourceOrgId)
+        resource == null || isActiveOrgMember(existing().sourceOrgId)
         || isIncidentCoordinator(existing().incidentId)
         || isAdmin()
       );
@@ -1036,7 +1090,8 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && isOpsActive('allocationApprovals')
-        && (isIncidentCoordinator(incoming().incidentId) || isAdmin());
+        && (isIncidentCoordinator(incoming().incidentId) || isAdmin())
+        && isPairedReservation(incoming());
       allow update: if isVerifiedUser()
         && isOpsActive('allocationApprovals')
         && isValidId(reservationId)
@@ -1172,7 +1227,7 @@ service cloud.firestore {
 
     match /taskAssignments/{assignmentId} {
       allow get: if isVerifiedUser() && isValidId(assignmentId) && (
-        existing().uid == request.auth.uid
+        resource == null || existing().uid == request.auth.uid
         || isIncidentCoordinator(existing().incidentId)
         || isAdmin()
       );
@@ -1183,12 +1238,15 @@ service cloud.firestore {
         && isValidTaskAssignment(incoming(), assignmentId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/tasks/$(incoming().taskId))
+        && get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.incidentId == incoming().incidentId
         && (
           isAdmin() ||
           isIncidentCoordinator(incoming().incidentId) ||
           (incoming().uid == request.auth.uid
+            && incoming().status == 'proposed'
+            && !('approvedByUid' in incoming())
             && incoming().safetyAcknowledged == true
+            && get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.status == 'open'
             && get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.isHazardousOrSpecialized == false)
         );
       allow update: if isVerifiedUser()
@@ -1197,13 +1255,18 @@ service cloud.firestore {
         && isValidTaskAssignment(incoming(), assignmentId)
         && incoming().createdAt == existing().createdAt
         && incoming().taskId == existing().taskId
+        && incoming().incidentId == existing().incidentId
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
           isIncidentCoordinator(existing().incidentId) ||
           (existing().uid == request.auth.uid
-            && existing().status in ['proposed', 'accepted', 'active']
+            && ((existing().status == 'proposed' && incoming().status == 'declined')
+              || (existing().status == 'proposed' && incoming().status == 'accepted' && 'approvedByUid' in existing())
+              || (existing().status == 'accepted' && incoming().status in ['active', 'declined'])
+              || (existing().status == 'active' && incoming().status == 'completed'
+                  && isNonNegNumber(incoming().hoursLogged) && incoming().hoursLogged > 0 && incoming().hoursLogged <= 24))
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'safetyAcknowledged', 'hoursLogged', 'completionNotes', 'updatedAt']))
         );
       allow delete: if false;
@@ -1224,11 +1287,13 @@ service cloud.firestore {
         && isValidAssistanceRequest(incoming(), requestId)
         && incoming().reporterUid == request.auth.uid
         && incoming().status == 'submitted'
+        && isValidId(incoming().clientOperationId)
+        && get(/databases/$(database)/documents/incidents/$(incoming().incidentId)).data.status in ['active', 'recovery']
+        && citizenRequestMatchesOperation(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && isOpsActive('citizenRequests');
       allow update: if isVerifiedUser()
-        && isOpsActive('citizenRequests')
         && isValidId(requestId)
         && isValidAssistanceRequest(incoming(), requestId)
         && incoming().createdAt == existing().createdAt
@@ -1238,9 +1303,11 @@ service cloud.firestore {
         && (
           (existing().reporterUid == request.auth.uid
             && existing().status in ['submitted', 'under_review']
-            && incoming().status in ['submitted', 'under_review', 'withdrawn']
-            && incoming().diff(existing()).affectedKeys().hasOnly(['localityText', 'description', 'requestedQty', 'contactChannel', 'status', 'updatedAt'])) ||
-          (isIncidentVerifier(existing().incidentId)
+            && ((incoming().status == 'withdrawn'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+              || (isOpsActive('citizenRequests') && incoming().status == existing().status
+                && incoming().diff(existing()).affectedKeys().hasOnly(['localityText', 'description', 'requestedQty', 'contactChannel', 'updatedAt'])))) ||
+          (isOpsActive('citizenRequests') && isIncidentVerifier(existing().incidentId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'zoneId', 'linkedRequirementId', 'duplicateGroupId', 'updatedAt']))
         );
       allow delete: if false;
@@ -1279,7 +1346,6 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && (incoming().recipientUid == request.auth.uid || isAdmin());
       allow update: if isVerifiedUser()
-        && isOperationallyAuthorized()
         && isValidId(notificationId)
         && isValidNotification(incoming(), notificationId)
         && incoming().createdAt == existing().createdAt
@@ -1307,16 +1373,32 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isVerifiedUser()
         && isValidId(auditId)
+        && isAdmin()
+        && incoming().actorRole == 'platform_admin'
+        && incoming().action == 'operational_settings.updated'
+        && incoming().targetCollection == 'operationalSettings' && incoming().targetId == 'global'
+        && getAfter(/databases/$(database)/documents/operationalSettings/global).data.updatedByUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/operationalSettings/global).data.updatedAt == request.time
         && isValidAuditLog(incoming(), auditId);
       allow update, delete: if false; // Immutable append-only audit trail
     }
 
+    match /releaseControls/operations {
+      // The app may see the single availability field. Approval remains IAM-managed.
+      allow get: if resource == null || resource.data.keys().hasOnly(['institutionalApproval']);
+    }
+
     match /idempotencyKeys/{keyHash} {
-      allow get: if isVerifiedUser() && isValidId(keyHash) && existing().actorUid == request.auth.uid;
+      allow get: if isVerifiedUser() && isValidId(keyHash) && (resource == null || existing().actorUid == request.auth.uid);
       allow list: if false;
       allow create: if isVerifiedUser()
         && isValidId(keyHash)
-        && isValidIdempotencyKey(incoming(), keyHash);
+        && isValidIdempotencyKey(incoming(), keyHash)
+        && (incoming().endpoint != 'assistanceRequests.create' || (
+          isValidId(incoming().requestId)
+          && getAfter(/databases/$(database)/documents/assistanceRequests/$(incoming().requestId)).data.clientOperationId == keyHash
+          && getAfter(/databases/$(database)/documents/assistanceRequests/$(incoming().requestId)).data.reporterUid == request.auth.uid
+        ));
       allow update, delete: if false; // Immutable
     }
   }

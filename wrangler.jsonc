@@ -25,7 +25,7 @@
   // Public non-secret runtime bindings only. Set confidential secrets with `wrangler secret put <NAME>`.
   "vars": {
     "APP_ENV": "production",
-    "RELIEFGRID_FIREBASE_ENABLED": "false",
+    "RELIEFGRID_FIREBASE_ENABLED": "true",
     "FIREBASE_AUTH_PROXY_ENABLED": "false",
     "AI_PROVIDER": "none",
     "FIREBASE_PROJECT_ID": "nimble-groove-w5v9p",

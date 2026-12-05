@@ -46,7 +46,8 @@ export function NgoPortal() {
   } = useReliefGrid();
 
   const hi = lang === 'hi';
-  const canOperate = mode === 'simulation' || Boolean(authUser && profile?.status === 'active' && (profile.platformRole === 'org_user' || incidentCoordinator));
+  const canOperate = mode === 'simulation' || Boolean(authUser && profile?.status === 'active' &&
+    (dataset.organizations.some((org) => org.verificationStatus === 'verified') || incidentCoordinator));
   const [tab, setTab] = useState<NgoTab>(() => {
     const path = window.location.pathname.split('/')[2];
     return path === 'inventory' || path === 'consignments' ? path : 'map';
@@ -66,6 +67,7 @@ export function NgoPortal() {
   const [condition, setCondition] = useState<BatchCondition>('new');
   const [expiryDate, setExpiryDate] = useState('');
   const [medAuth, setMedAuth] = useState(false);
+  const [savingIntake, setSavingIntake] = useState(false);
 
   // Org Onboarding form
   const [orgName, setOrgName] = useState('');
@@ -183,21 +185,30 @@ export function NgoPortal() {
       {/* TAB 1: Warehouses & FEFO Inventory */}
       {activeTab === 'inventory' && (
         <div className="space-y-5">
-          {mode === 'simulation' && dataset.warehouses.length > 0 && (
+          {(mode === 'simulation' || dataset.settings.liveCommitments) && dataset.warehouses.length > 0 && (
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                intakeInventoryBatch({
-                  warehouseId: whId || dataset.warehouses[0].warehouseId,
-                  resourceId: resId,
-                  lotCode: lotCode || 'LOT-STD',
-                  qty: Math.max(1, Number(intakeQty) || 1),
-                  condition,
-                  expiryDate: expiryDate || null,
-                  medicalAuthorized: medAuth,
-                  reason: 'Manual warehouse intake',
-                });
-                setLotCode(`LOT-${Math.floor(100 + Math.random() * 899)}`);
+                if (savingIntake) return;
+                setSavingIntake(true);
+                try {
+                  const saved = await intakeInventoryBatch({
+                    warehouseId: whId || dataset.warehouses[0].warehouseId,
+                    resourceId: resId,
+                    lotCode,
+                    qty: Number(intakeQty),
+                    condition,
+                    expiryDate: expiryDate || null,
+                    medicalAuthorized: medAuth,
+                    reason: 'Manual warehouse intake',
+                  });
+                  if (saved) {
+                    setLotCode('');
+                    setIntakeQty('');
+                  }
+                } finally {
+                  setSavingIntake(false);
+                }
               }}
               className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-4 space-y-3"
             >
@@ -233,6 +244,8 @@ export function NgoPortal() {
                 <input
                   aria-label="Lot code"
                   type="text"
+                  required
+                  maxLength={80}
                   value={lotCode}
                   onChange={(e) => setLotCode(e.target.value)}
                   placeholder="LOT-001"
@@ -241,6 +254,7 @@ export function NgoPortal() {
                 <input
                   aria-label="Quantity"
                   type="number"
+                  required
                   min={1}
                   value={intakeQty}
                   onChange={(e) => setIntakeQty(e.target.value)}
@@ -255,9 +269,10 @@ export function NgoPortal() {
                 />
                 <button
                   type="submit"
+                  disabled={savingIntake}
                   className="bg-[#F4B942] text-[#101C28] font-semibold rounded px-3 py-2 hover:brightness-105 cursor-pointer"
                 >
-                  Record Intake
+                  {savingIntake ? (hi ? 'सहेजा जा रहा है…' : 'Recording…') : (hi ? 'भंडार प्रविष्टि सहेजें' : 'Record Intake')}
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-4 text-[11px] text-[var(--field-muted)]">
@@ -762,7 +777,7 @@ export function NgoPortal() {
             onSubmit={async (e) => {
               e.preventDefault();
               if (!orgName.trim() || !regNum.trim()) return;
-              await submitOrgApplication({
+              try { await submitOrgApplication({
                 orgName: orgName.trim(),
                 orgType,
                 registrationNumber: regNum.trim(),
@@ -770,8 +785,11 @@ export function NgoPortal() {
                 contactEmail: orgEmail.trim(),
                 contactPhone: orgPhone.trim(),
               });
-              setOrgName('');
-              setRegNum('');
+                setOrgName('');
+                setRegNum('');
+              } catch {
+                notify(hi ? 'आवेदन नहीं भेजा गया। फिर कोशिश करें।' : 'The application could not be submitted. Try again.', 'red');
+              }
             }}
             className="lg:col-span-5 bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-5 space-y-3 text-xs h-fit"
           >
@@ -836,14 +854,21 @@ export function NgoPortal() {
               />
             </div>
             <button
-              type="submit"
+              type="submit" disabled={mode === 'live' && !dataset.settings.orgOnboarding}
               className="w-full px-4 py-2 rounded bg-[#F4B942] text-[#101C28] font-semibold cursor-pointer"
             >
-              Submit Verification Application
+              {hi ? 'सत्यापन का आवेदन भेजें' : 'Submit Verification Application'}
             </button>
+            {mode === 'live' && !dataset.settings.orgOnboarding && <p>{hi ? 'संगठन के आवेदन अभी बंद हैं।' : 'Organization applications are currently closed.'}</p>}
           </form>
 
           <div className="lg:col-span-7 space-y-2.5">
+            {dataset.orgApplications.map((application) => (
+              <div key={application.appId} className="field-empty">
+                <strong>{application.orgName}</strong>
+                <StatusText label={application.status.replace(/_/g, ' ')} tone={application.status === 'approved' ? 'emerald' : 'amber'} />
+              </div>
+            ))}
             {dataset.organizations.map((o) => (
               <div
                 key={o.orgId}

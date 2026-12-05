@@ -1,3 +1,5 @@
+import type { R2Bucket } from '@cloudflare/workers-types';
+
 /**
  * Shared Cloudflare Worker runtime environment contract.
  * Kept strictly compatible with standard Fetch API + optional Cloudflare bindings
@@ -21,6 +23,7 @@ export interface ReliefGridWorkerEnv {
   ASSETS?: StaticAssetsBinding;
   // Optional Cloudflare Rate Limiting binding (if enabled on the account)
   RATE_LIMITER?: CloudflareRateLimiterBinding;
+  REQUEST_PHOTOS?: R2Bucket;
 
   // Non-secret public runtime variables (wrangler.jsonc `vars`)
   APP_ENV?: string;
