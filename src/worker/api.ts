@@ -194,7 +194,7 @@ export async function handleApiRequest(
         const client = new FirestoreRestClient({
           projectId,
           databaseId,
-          fetchFn: deps.fetchFn ?? fetch,
+          fetchFn: deps.fetchFn,
         });
         let saToken: string | undefined;
         if (saCreds) {

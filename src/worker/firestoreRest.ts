@@ -209,7 +209,7 @@ export class FirestoreRestClient {
   constructor(config: FirestoreRestConfig) {
     this.projectId = config.projectId;
     this.databaseId = config.databaseId || '(default)';
-    this.fetchFn = config.fetchFn ?? fetch;
+    this.fetchFn = config.fetchFn ?? ((input, init) => fetch(input, init));
     this.dbRoot = buildDatabaseRoot(this.projectId, this.databaseId);
     this.baseUrl = `https://firestore.googleapis.com/v1/${this.dbRoot}`;
   }
