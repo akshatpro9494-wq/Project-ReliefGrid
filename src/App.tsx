@@ -12,11 +12,14 @@ const CitizenPortal = lazy(() => import('./portals/CitizenPortal').then(({ Citiz
 const NgoPortal = lazy(() => import('./portals/NgoPortal').then(({ NgoPortal }) => ({ default: NgoPortal })));
 const SupplierPortal = lazy(() => import('./portals/SupplierPortal').then(({ SupplierPortal }) => ({ default: SupplierPortal })));
 const VolunteerPortal = lazy(() => import('./portals/VolunteerPortal').then(({ VolunteerPortal }) => ({ default: VolunteerPortal })));
+const AccountPortal = lazy(() => import('./portals/AccountPortal').then(({ AccountPortal }) => ({ default: AccountPortal })));
 
 function ActivePortalView() {
   const { portal, lang, mode, authLoading, authUser, profile, incidentCoordinator, handleSignIn } = useReliefGrid();
   const hi = lang === 'hi';
   switch (portal) {
+    case 'account':
+      return <AccountPortal key={authUser?.uid ?? 'signed-out'} />;
     case 'map':
       return <>
         <header className="field-heading">

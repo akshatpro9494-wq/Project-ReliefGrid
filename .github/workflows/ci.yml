@@ -75,6 +75,10 @@ jobs:
       - name: Firestore authorization and activation rules
         run: npx --yes --package firebase-tools@15.38.1 firebase emulators:exec --only firestore --project demo-reliefgrid 'npm run test:rules'
 
+      - name: Authenticated account and citizen workflows in Firebase emulators
+        run: npx --yes --package firebase-tools@15.38.1 firebase emulators:exec --only auth,firestore --project demo-reliefgrid 'npm run test:browser -- tests/browser/account.spec.ts'
+        env:
+          RELIEFGRID_BROWSER_RECOVERY: '1'
       - name: Measure homepage on the mobile Lighthouse profile
         run: |
           mkdir -p .wrangler/evidence

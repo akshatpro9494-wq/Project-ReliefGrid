@@ -110,12 +110,8 @@ export async function listOutboxItems(ownerUid?: string): Promise<OfflineOutboxI
 }
 
 export async function upsertOutboxItem(item: OfflineOutboxItem): Promise<void> {
-  try {
-    const db = await getDb();
-    await db.put('outbox', item);
-  } catch {
-    // Ignore
-  }
+  const db = await getDb();
+  await db.put('outbox', item);
 }
 
 export async function deleteOutboxItem(opId: string): Promise<void> {
@@ -207,6 +203,17 @@ export interface StrippedImageResult {
   height: number;
   previewUrl: string;
   exifStripped: true;
+}
+
+export async function readPrivateMedia(blobId: string, ownerUid: string): Promise<Blob | null> {
+  const record = await (await getDb()).get('mediaBlobs', blobId);
+  return record?.ownerUid === ownerUid ? record.blob : null;
+}
+
+export async function deletePrivateMedia(blobId: string, ownerUid: string): Promise<void> {
+  const db = await getDb();
+  const record = await db.get('mediaBlobs', blobId);
+  if (record?.ownerUid === ownerUid) await db.delete('mediaBlobs', blobId);
 }
 
 /**

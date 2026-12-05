@@ -56,7 +56,7 @@ export interface WorkspaceDataset {
 
 export const DEFAULT_LIVE_SETTINGS: OperationalSettings = {
   settingsId: 'global',
-  publicIncidentInfo: true,
+  publicIncidentInfo: false,
   citizenRequests: false,
   orgOnboarding: false,
   volunteerRegistration: false,

@@ -23,6 +23,7 @@ import {
 } from '../offline/offlineStore';
 import { useReliefGrid } from '../state/ReliefGridContext';
 import { StatusText } from '../components/StatusText';
+import { RequestPhoto } from '../components/RequestPhoto';
 
 const DRAFT_KEY = 'citizen_assistance_request_v1';
 
@@ -37,6 +38,7 @@ export function CitizenPortal() {
     handleSignIn,
     setPortal,
     withdrawCitizenRequest,
+    health,
   } = useReliefGrid();
 
   const draftOwner = mode === 'simulation' ? 'sim_user' : authUser?.uid ?? 'anon_local';
@@ -62,6 +64,8 @@ export function CitizenPortal() {
 
   const [trackQuery, setTrackQuery] = useState('');
   const [trackedId, setTrackedId] = useState<string | null>(null);
+  const [trackingError, setTrackingError] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
 
   // Restore saved IndexedDB draft
   useEffect(() => {
@@ -145,8 +149,8 @@ export function CitizenPortal() {
     e.preventDefault();
     setFormError(null);
     const qty = Number(requestedQty);
-    if (!Number.isFinite(qty) || qty <= 0 || qty > 10000) {
-      setFormError('Enter a valid quantity between 1 and 10,000.');
+    if (!Number.isInteger(qty) || qty <= 0 || qty > 10000) {
+      setFormError(hi ? '1 से 10,000 तक की पूर्ण संख्या दर्ज करें।' : 'Enter a whole number between 1 and 10,000.');
       return;
     }
     if (localityText.trim().length < 3) {
@@ -422,6 +426,7 @@ export function CitizenPortal() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                setTrackingError(false);
                 setTrackedId(trackQuery.trim());
               }}
               className="flex gap-2"
@@ -467,20 +472,47 @@ export function CitizenPortal() {
                     <span className="font-mono text-[var(--field-ink)]">{trackedRequest.requestedQty}</span> ·{' '}
                     {trackedRequest.localityText}
                   </p>
-                  {mode === 'simulation' &&
-                    trackedRequest.status === 'submitted' && (
+                  {(mode === 'simulation' || authUser?.uid === trackedRequest.reporterUid) &&
+                    (trackedRequest.status === 'submitted' || trackedRequest.status === 'under_review') && (
                       <button
                         type="button"
-                        onClick={() => withdrawCitizenRequest(trackedRequest.requestId)}
+                        disabled={withdrawing}
+                        onClick={async () => {
+                          setWithdrawing(true);
+                          setTrackingError(false);
+                          try { await withdrawCitizenRequest(trackedRequest.requestId); }
+                          catch { setTrackingError(true); }
+                          finally { setWithdrawing(false); }
+                        }}
                         className="text-[11px] text-[var(--field-danger)] hover:underline cursor-pointer"
                       >
-                        Withdraw request
+                        {hi ? 'अनुरोध वापस लें' : 'Withdraw request'}
                       </button>
                     )}
+                  {trackingError && <p role="alert">{hi ? 'अनुरोध वापस नहीं लिया गया। फिर कोशिश करें।' : 'The request could not be withdrawn. Try again.'}</p>}
+                  {mode === 'live' && authUser && authUser.uid === trackedRequest.reporterUid && (
+                    health?.config.privatePhotoStorageAvailable
+                      ? <RequestPhoto key={trackedRequest.requestId} requestId={trackedRequest.requestId} user={authUser}
+                          canUpload={dataset.settings.citizenRequests && ['submitted', 'under_review'].includes(trackedRequest.status)} lang={lang} />
+                      : <p>{hi ? 'निजी फ़ोटो संग्रह अभी उपलब्ध नहीं है।' : 'Private photo storage is currently unavailable.'}</p>
+                  )}
                 </div>
               ) : (
                 <p className="text-xs text-[var(--field-muted)]">No matching request found for that token.</p>
               )
+            )}
+            {(authUser || mode === 'simulation') && (
+              <div>
+                <h3 className="text-sm font-semibold">{hi ? 'मेरे अनुरोध' : 'My requests'}</h3>
+                {dataset.assistanceRequests.length === 0
+                  ? <p className="text-xs">{hi ? 'कोई अनुरोध नहीं है।' : 'You have no submitted requests.'}</p>
+                  : <ul className="space-y-1">{dataset.assistanceRequests.map((request) => (
+                    <li key={request.requestId}><button className="field-link" type="button" onClick={() => {
+                      setTrackingError(false);
+                      setTrackedId(request.requestId);
+                    }}>{request.localityText} · {formatDateTime(request.createdAt, lang)}</button></li>
+                  ))}</ul>}
+              </div>
             )}
           </section>
 

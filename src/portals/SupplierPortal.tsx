@@ -263,7 +263,7 @@ export function SupplierPortal() {
                     <th className="py-2.5 px-3 font-medium text-right">Normalized</th>
                     <th className="py-2.5 px-3 font-medium text-right">Committed</th>
                     <th className="py-2.5 px-3 font-medium">Status</th>
-                    {mode === 'simulation' && <th className="py-2.5 px-4 font-medium">Actions</th>}
+                    {(mode === 'simulation' || authUser) && <th className="py-2.5 px-4 font-medium">{hi ? 'कार्रवाई' : 'Actions'}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F2F5F7]/8">
@@ -297,9 +297,9 @@ export function SupplierPortal() {
                             }
                           />
                         </td>
-                        {mode === 'simulation' && (
+                        {(mode === 'simulation' || authUser) && (
                           <td className="py-2.5 px-4 space-x-2 whitespace-nowrap">
-                            {p.status === 'submitted' && (
+                            {mode === 'simulation' && p.status === 'submitted' && (
                               <button
                                 type="button"
                                 onClick={() => transitionPledgeStatus(p.pledgeId, 'under_review')}
@@ -308,7 +308,7 @@ export function SupplierPortal() {
                                 Review
                               </button>
                             )}
-                            {p.status === 'under_review' && (
+                            {mode === 'simulation' && p.status === 'under_review' && (
                               <button
                                 type="button"
                                 onClick={() => transitionPledgeStatus(p.pledgeId, 'approved')}
@@ -320,13 +320,13 @@ export function SupplierPortal() {
                             {['submitted', 'under_review', 'approved'].includes(p.status) && (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  const res = transitionPledgeStatus(p.pledgeId, 'withdrawn');
+                                onClick={async () => {
+                                  const res = await transitionPledgeStatus(p.pledgeId, 'withdrawn');
                                   if (!res.ok && res.error) notify(res.error, 'red');
                                 }}
                                 className="text-[var(--field-danger)] hover:underline cursor-pointer"
                               >
-                                Withdraw
+                                {hi ? 'वापस लें' : 'Withdraw'}
                               </button>
                             )}
                           </td>

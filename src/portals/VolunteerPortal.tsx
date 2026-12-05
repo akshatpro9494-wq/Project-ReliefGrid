@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Award, Ban, CheckCircle2, ShieldAlert, Users } from 'lucide-react';
 import { evaluateVolunteerEligibility } from '../domain/volunteers';
 import { formatDateTime, t } from '../i18n/translations';
@@ -17,6 +17,7 @@ export function VolunteerPortal() {
     saveVolunteerProfile,
     assignVolunteerTask,
     updateTaskAssignmentStatus,
+    notify,
   } = useReliefGrid();
 
   const currentProfile = useMemo(
@@ -46,6 +47,21 @@ export function VolunteerPortal() {
   const [maxTasks, setMaxTasks] = useState(String(currentProfile.maxConcurrentTasks));
   const [confirmTaskId, setConfirmTaskId] = useState<string | null>(null);
   const [showRoster, setShowRoster] = useState(false);
+  const [availability, setAvailability] = useState(currentProfile.availabilityText ?? '');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [assignmentSaving, setAssignmentSaving] = useState(false);
+  const [hours, setHours] = useState<Record<string, string>>({});
+  const hi = lang === 'hi';
+
+  useEffect(() => {
+    setDisplayName(currentProfile.displayName);
+    setAgeBracket(currentProfile.ageBracket);
+    setSkillsText(currentProfile.skills.join(', '));
+    setLanguagesText(currentProfile.languages.join(', '));
+    setDistrictsText(currentProfile.preferredDistricts.join(', '));
+    setMaxTasks(String(currentProfile.maxConcurrentTasks));
+    setAvailability(currentProfile.availabilityText ?? '');
+  }, [currentProfile]);
 
   const myAssignments = useMemo(
     () => dataset.taskAssignments.filter((a) => a.uid === activeVolunteerUid),
@@ -66,7 +82,9 @@ export function VolunteerPortal() {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    await saveVolunteerProfile({
+    if (profileSaving) return;
+    setProfileSaving(true);
+    try { await saveVolunteerProfile({
       displayName: displayName.trim() || 'Volunteer',
       ageBracket,
       skills: skillsText
@@ -82,7 +100,13 @@ export function VolunteerPortal() {
         .map((s) => s.trim())
         .filter(Boolean),
       maxConcurrentTasks: Math.max(1, Math.min(5, Number(maxTasks) || 2)),
+      availabilityText: availability.trim(),
     });
+    } catch {
+      notify(hi ? 'प्रोफ़ाइल सेव नहीं हुई।' : 'The volunteer profile could not be saved.', 'red');
+    } finally {
+      setProfileSaving(false);
+    }
   };
 
   return (
@@ -96,7 +120,7 @@ export function VolunteerPortal() {
             {lang === 'hi' ? 'अपने कार्य देखें और स्वयंसेवा का विवरण अपडेट करें।' : 'Review your assignments and update your volunteering details.'}
           </p>
         </div>
-        {dataset.volunteers.length > 0 && (
+        {mode === 'simulation' && dataset.volunteers.length > 0 && (
           <button
             type="button"
             onClick={() => setShowRoster((v) => !v)}
@@ -213,11 +237,14 @@ export function VolunteerPortal() {
             </div>
 
             <button
-              type="submit" disabled={mode === 'live' && (!authUser || !dataset.settings.volunteerRegistration || dataset.settings.emergencySuspension)}
+              type="submit" disabled={profileSaving || (mode === 'live' && (!authUser || !dataset.settings.volunteerRegistration || dataset.settings.emergencySuspension))}
               className="w-full px-4 py-2 rounded-md bg-[var(--field-active)] border border-[var(--field-border)] text-xs font-semibold text-[var(--field-ink)] hover:bg-[var(--field-inset)] cursor-pointer"
             >
               Save Profile & Safety Policy
             </button>
+            <label className="block">{hi ? 'उपलब्धता' : 'Availability'}
+              <input className="field-input" maxLength={160} value={availability} onChange={(event) => setAvailability(event.target.value)} />
+            </label>
           </form>
 
           {currentProfile.verifiedQualifications.length > 0 && (
@@ -354,6 +381,11 @@ export function VolunteerPortal() {
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
+                        {mode === 'live' && a.status === 'proposed' && a.approvedByUid && (
+                          <button type="button" className="field-button" onClick={() => void updateTaskAssignmentStatus(a.assignmentId, 'accepted')}>
+                            {hi ? 'असाइनमेंट स्वीकार करें' : 'Accept assignment'}
+                          </button>
+                        )}
                         {a.status === 'accepted' && (
                           <button
                             type="button"
@@ -363,15 +395,21 @@ export function VolunteerPortal() {
                             Start Shift
                           </button>
                         )}
-                        {(a.status === 'accepted' || a.status === 'active') && (
+                        {mode === 'live' && a.status === 'active' && <label>
+                          {hi ? 'कार्य के घंटे' : 'Hours worked'}
+                          <input className="field-input" type="number" min="0.25" max="24" step="0.25" value={hours[a.assignmentId] ?? ''}
+                            onChange={(event) => setHours((previous) => ({ ...previous, [a.assignmentId]: event.target.value }))} />
+                        </label>}
+                        {(a.status === 'active' || (mode === 'simulation' && a.status === 'accepted')) && (
                           <button
                             type="button"
+                            disabled={mode === 'live' && !(Number(hours[a.assignmentId]) >= 0.25 && Number(hours[a.assignmentId]) <= 24)}
                             onClick={() =>
-                              updateTaskAssignmentStatus(a.assignmentId, 'completed', 4, 'Shift completed safely.')
+                              updateTaskAssignmentStatus(a.assignmentId, 'completed', mode === 'live' ? Number(hours[a.assignmentId]) : 4)
                             }
                             className="px-2.5 py-1 rounded bg-[#32B88A] text-[#101C28] font-semibold cursor-pointer"
                           >
-                            Mark Completed (4h)
+                            {hi ? 'कार्य पूरा दर्ज करें' : 'Mark completed'}
                           </button>
                         )}
                         {a.status === 'completed' && (
@@ -451,13 +489,20 @@ export function VolunteerPortal() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  assignVolunteerTask(confirmTaskId, 'self');
-                  setConfirmTaskId(null);
+                disabled={assignmentSaving}
+                onClick={async () => {
+                  setAssignmentSaving(true);
+                  try {
+                    const result = await assignVolunteerTask(confirmTaskId, 'self');
+                    if (result.ok) setConfirmTaskId(null);
+                    else if (result.error) notify(result.error, 'red');
+                  } finally {
+                    setAssignmentSaving(false);
+                  }
                 }}
                 className="px-4 py-1.5 rounded-md bg-[#F4B942] text-[#101C28] text-xs font-semibold cursor-pointer"
               >
-                Acknowledge & Accept Task
+                {mode === 'live' ? hi ? 'असाइनमेंट का अनुरोध करें' : 'Request assignment' : 'Acknowledge & Accept Task'}
               </button>
             </div>
           </div>

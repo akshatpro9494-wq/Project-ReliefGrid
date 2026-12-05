@@ -2,30 +2,45 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   limit,
   query,
   runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
   where,
   type Timestamp,
 } from 'firebase/firestore';
 import { signInWithPopup, signInWithRedirect, signOut, type User } from 'firebase/auth';
-import { computeUnmetDemand } from '../domain/inventory';
+import { executeAtomicReservation } from './allocationTransaction';
+import { canTransitionPledge } from '../domain/fsm';
+import { CATALOG_BY_ID } from '../domain/catalog';
 import { DEFAULT_LIVE_SETTINGS } from '../domain/workspace';
 import type {
   AssistanceRequest,
+  AppNotification,
+  AuditLogEntry,
+  Consignment,
+  DistributionEvent,
   Incident,
+  InventoryBatch,
+  InventoryMovement,
+  Organization,
   Language,
   OperationalSettings,
   OrganizationApplication,
   PlatformRole,
   Pledge,
+  Reservation,
   ReliefCenter,
-  Requirement,
   VolunteerProfile,
+  TaskAssignment,
+  VolunteerTask,
+  Warehouse,
 } from '../domain/types';
 import {
   auth,
@@ -79,45 +94,40 @@ export async function ensureUserProfile(user: User, preferredLang: Language = 'e
 
   try {
     const ref = doc(db, 'users', user.uid);
-    const snap = await getDoc(ref);
     let isAdminDoc = false;
     try {
-      const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+      const adminSnap = await getDocFromServer(doc(db, 'admins', user.uid));
       isAdminDoc = adminSnap.exists();
     } catch {
       isAdminDoc = false;
     }
 
-    if (!snap.exists()) {
+    const data = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (snap.exists()) return snap.data();
       const role: PlatformRole = isBootstrapAdmin || isAdminDoc ? 'platform_admin' : 'citizen';
       const displayName = (user.displayName || user.email?.split('@')[0] || 'ReliefGrid User').slice(0, 120);
-      await setDoc(ref, {
+      const profile = {
         uid: user.uid,
         displayName,
         email: (user.email ?? '').slice(0, 180),
         preferredLang,
         platformRole: role,
-        status: 'active',
+        status: 'active' as const,
+      };
+      tx.set(ref, {
+        ...profile,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      return {
-        uid: user.uid,
-        displayName,
-        email: user.email ?? undefined,
-        preferredLang,
-        platformRole: role,
-        status: 'active',
-        isPlatformAdmin: isBootstrapAdmin || isAdminDoc,
-      };
-    }
+      return profile;
+    });
 
-    const data = snap.data();
     return {
       uid: user.uid,
       displayName: String(data.displayName ?? user.displayName ?? 'User'),
       email: typeof data.email === 'string' ? data.email : user.email ?? undefined,
-      phone: typeof data.phone === 'string' ? data.phone : undefined,
+      phone: 'phone' in data && typeof data.phone === 'string' ? data.phone : undefined,
       preferredLang: data.preferredLang === 'hi' ? 'hi' : 'en',
       platformRole: (data.platformRole as PlatformRole) ?? 'citizen',
       status: data.status === 'suspended' ? 'suspended' : 'active',
@@ -126,6 +136,12 @@ export async function ensureUserProfile(user: User, preferredLang: Language = 'e
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function updateOwnProfile(uid: string, displayName: string): Promise<void> {
+  const name = displayName.trim();
+  if (!name || name.length > 120) throw new Error('Invalid display name');
+  await updateDoc(doc(db, 'users', uid), { displayName: name, updatedAt: serverTimestamp() });
 }
 
 export async function hasCoordinatorMembership(incidentId: string, uid: string): Promise<boolean> {
@@ -149,20 +165,24 @@ export async function updateUserLanguage(uid: string, lang: Language): Promise<v
 export async function loadOperationalSettings(): Promise<OperationalSettings> {
   const path = 'operationalSettings/global';
   try {
-    const snap = await getDoc(doc(db, 'operationalSettings', 'global'));
+    const [snap, approval] = await Promise.all([
+      getDocFromServer(doc(db, 'operationalSettings', 'global')),
+      getDocFromServer(doc(db, 'releaseControls', 'operations')),
+    ]);
     if (!snap.exists()) return DEFAULT_LIVE_SETTINGS;
     const d = snap.data();
+    const active = approval.data()?.institutionalApproval === true && d.emergencySuspension === false;
     return {
       settingsId: 'global',
-      publicIncidentInfo: Boolean(d.publicIncidentInfo),
-      citizenRequests: Boolean(d.citizenRequests),
-      orgOnboarding: Boolean(d.orgOnboarding),
-      volunteerRegistration: Boolean(d.volunteerRegistration),
-      liveCommitments: Boolean(d.liveCommitments),
-      allocationApprovals: Boolean(d.allocationApprovals),
-      dispatchManagement: Boolean(d.dispatchManagement),
-      distributionRecording: Boolean(d.distributionRecording),
-      optionalAiEnabled: Boolean(d.optionalAiEnabled),
+      publicIncidentInfo: active && d.publicIncidentInfo === true,
+      citizenRequests: active && d.citizenRequests === true,
+      orgOnboarding: active && d.orgOnboarding === true,
+      volunteerRegistration: active && d.volunteerRegistration === true,
+      liveCommitments: active && d.liveCommitments === true,
+      allocationApprovals: active && d.allocationApprovals === true,
+      dispatchManagement: active && d.dispatchManagement === true,
+      distributionRecording: active && d.distributionRecording === true,
+      optionalAiEnabled: active && d.optionalAiEnabled === true,
       emergencySuspension: Boolean(d.emergencySuspension),
       suspensionBanner: typeof d.suspensionBanner === 'string' ? d.suspensionBanner : '',
       updatedByUid: String(d.updatedByUid ?? 'admin'),
@@ -291,7 +311,7 @@ export async function createOrgApplicationLive(
 ): Promise<string> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Sign in required.');
-  const appId = `app_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const appId = `app_${crypto.randomUUID()}`;
   const path = `organizationApplications/${appId}`;
   try {
     await setDoc(doc(db, 'organizationApplications', appId), {
@@ -313,6 +333,51 @@ export async function createOrgApplicationLive(
   }
 }
 
+export async function loadGovernanceWorkspace() {
+  const readAll = async <T>(name: string) => {
+    const records = await getDocsFromServer(query(collection(db, name), limit(100)));
+    return records.docs.map((record) => ({
+      ...record.data(), createdAt: tsToIso(record.data().createdAt), updatedAt: tsToIso(record.data().updatedAt),
+    } as T));
+  };
+  const [orgApplications, organizations, auditLogs] = await Promise.all([
+    readAll<OrganizationApplication>('organizationApplications'),
+    readAll<Organization>('organizations'),
+    readAll<AuditLogEntry>('auditLogs'),
+  ]);
+  return { orgApplications, organizations, auditLogs };
+}
+
+export async function reviewOrganizationLive(appId: string, decision: 'approved' | 'rejected', notes: string) {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, 'organizationApplications', appId);
+    const app = (await tx.get(ref)).data();
+    if (!app) throw new Error('Application unavailable');
+    if (app.status === decision) return;
+    if (!['submitted', 'under_review'].includes(app.status)) throw new Error('The application has already been reviewed.');
+    const orgId = appId;
+    tx.update(ref, {
+      status: decision, reviewedByUid: uid, reviewNotes: notes.slice(0, 400),
+      ...(decision === 'approved' && { createdOrgId: orgId }), updatedAt: serverTimestamp(),
+    });
+    if (decision === 'approved') {
+      tx.set(doc(db, 'organizations', orgId), {
+        orgId, sourceApplicationId: appId, name: app.orgName, orgType: app.orgType, applicantUid: app.applicantUid,
+        registrationNumber: app.registrationNumber, operatingDistricts: app.operatingDistricts,
+        verificationStatus: 'verified', verifiedByUid: uid, enrolledIncidentIds: [],
+        contactEmail: app.contactEmail ?? '', contactPhone: app.contactPhone ?? '',
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      });
+    }
+  });
+}
+
+export async function setOrganizationStatusLive(orgId: string, verificationStatus: 'verified' | 'suspended' | 'revoked') {
+  await updateDoc(doc(db, 'organizations', orgId), { verificationStatus, updatedAt: serverTimestamp() });
+}
+
 export async function submitAssistanceRequestLive(
   reqData: Pick<
     AssistanceRequest,
@@ -326,6 +391,7 @@ export async function submitAssistanceRequestLive(
     | 'description'
     | 'contactChannel'
     | 'clientOperationId'
+    | 'approxGeo'
   >
 ): Promise<void> {
   const uid = auth.currentUser?.uid;
@@ -335,12 +401,20 @@ export async function submitAssistanceRequestLive(
     await runTransaction(db, async (tx) => {
       const idemRef = doc(db, 'idempotencyKeys', reqData.clientOperationId.slice(0, 120));
       const idemSnap = await tx.get(idemRef);
-      if (idemSnap.exists()) return; // Idempotent replay protection
+      if (idemSnap.exists()) {
+        const operation = idemSnap.data();
+        if (operation.actorUid !== uid || operation.endpoint !== 'assistanceRequests.create'
+          || (operation.requestId !== undefined && operation.requestId !== reqData.requestId)) {
+          throw new Error('This submission does not match the saved request.');
+        }
+        return;
+      }
 
       tx.set(idemRef, {
         keyHash: reqData.clientOperationId.slice(0, 120),
         actorUid: uid,
         endpoint: 'assistanceRequests.create',
+        requestId: reqData.requestId,
         createdAt: serverTimestamp(),
       });
       tx.set(doc(db, 'assistanceRequests', reqData.requestId), {
@@ -350,6 +424,9 @@ export async function submitAssistanceRequestLive(
         incidentId: reqData.incidentId,
         localityText: reqData.localityText.slice(0, 200),
         locationSource: reqData.locationSource,
+        ...(reqData.locationSource === 'gps' && reqData.approxGeo && {
+          approxLat: reqData.approxGeo.lat, approxLng: reqData.approxGeo.lng, geohash: reqData.approxGeo.geohash,
+        }),
         category: reqData.category,
         requestedQty: reqData.requestedQty,
         description: reqData.description.slice(0, 1000),
@@ -366,6 +443,19 @@ export async function submitAssistanceRequestLive(
   }
 }
 
+export async function withdrawAssistanceRequestLive(requestId: string): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  await runTransaction(db, async (transaction) => {
+    const ref = doc(db, 'assistanceRequests', requestId);
+    const current = (await transaction.get(ref)).data();
+    if (!current || current.reporterUid !== uid) throw new Error('Request unavailable');
+    if (current.status === 'withdrawn') return;
+    if (current.status !== 'submitted' && current.status !== 'under_review') throw new Error('This request is no longer pending');
+    transaction.update(ref, { status: 'withdrawn', updatedAt: serverTimestamp() });
+  });
+}
+
 export async function submitPledgeLive(
   pledge: Pick<
     Pledge,
@@ -379,6 +469,10 @@ export async function submitPledgeLive(
     | 'condition'
     | 'logisticsMode'
     | 'pickupLocation'
+    | 'expiryDate'
+    | 'availableFrom'
+    | 'availableUntil'
+    | 'restrictions'
   >
 ): Promise<void> {
   const uid = auth.currentUser?.uid;
@@ -398,6 +492,10 @@ export async function submitPledgeLive(
       condition: pledge.condition,
       logisticsMode: pledge.logisticsMode,
       pickupLocation: (pledge.pickupLocation ?? '').slice(0, 200),
+      ...(pledge.expiryDate && { expiryIso: pledge.expiryDate }),
+      ...(pledge.availableFrom && { availableFromIso: pledge.availableFrom }),
+      ...(pledge.availableUntil && { availableUntilIso: pledge.availableUntil }),
+      ...(pledge.restrictions && { restrictions: pledge.restrictions.slice(0, 240) }),
       status: 'submitted',
       verifiedPhysically: false,
       version: 1,
@@ -409,10 +507,188 @@ export async function submitPledgeLive(
   }
 }
 
+async function readScoped<T>(name: string, field: string, value: string): Promise<T[]> {
+  const snapshot = await getDocsFromServer(query(collection(db, name), where(field, '==', value), limit(100)));
+  return snapshot.docs.map((entry) => {
+    const record = entry.data();
+    return { ...record,
+      ...('createdAt' in record && { createdAt: tsToIso(record.createdAt) }),
+      ...('updatedAt' in record && { updatedAt: tsToIso(record.updatedAt) }),
+    } as T;
+  });
+}
+
+export async function loadPersonalWorkspace(uid: string, includeTasks: boolean) {
+  const [assistanceRequests, pledges, orgApplications, notifications, volunteer, taskAssignments, openTasks] = await Promise.allSettled([
+    loadMyRequestsLive(uid),
+    readScoped<Pledge & { expiryIso?: string; availableFromIso?: string; availableUntilIso?: string }>('pledges', 'supplierUid', uid),
+    readScoped<OrganizationApplication>('organizationApplications', 'applicantUid', uid),
+    readScoped<AppNotification>('notifications', 'recipientUid', uid),
+    getDocFromServer(doc(db, 'volunteerProfiles', uid)),
+    readScoped<TaskAssignment>('taskAssignments', 'uid', uid),
+    includeTasks ? getDocsFromServer(query(collection(db, 'tasks'), where('status', '==', 'open'),
+      where('isHazardousOrSpecialized', '==', false), limit(50))) : null,
+  ]);
+  const volunteerData = volunteer.status === 'fulfilled' ? volunteer.value.data() : undefined;
+  const tasks: VolunteerTask[] = openTasks.status === 'fulfilled' && openTasks.value
+    ? openTasks.value.docs.map((snap) => {
+      const record = snap.data();
+      return { ...record, taskId: snap.id, shiftStart: record.shiftStartIso, shiftEnd: record.shiftEndIso,
+        district: record.district ?? '', requiredQualifications: record.requiredQualifications ?? [],
+        requiredLanguages: record.requiredLanguages ?? [] } as VolunteerTask;
+    }) : [];
+  const volunteers: VolunteerProfile[] = volunteerData ? [{
+    uid, displayName: volunteerData.displayName ?? '', ageBracket: volunteerData.ageBracket,
+    skills: volunteerData.skills ?? [], languages: volunteerData.languages ?? [],
+    availabilitySlots: [], availabilityText: volunteerData.availabilityText ?? '',
+    preferredDistricts: volunteerData.preferredDistricts ?? [], verifiedQualifications: [],
+    verificationStatus: 'pending', activeAssignmentsCount: volunteerData.activeAssignmentsCount,
+    maxConcurrentTasks: volunteerData.maxConcurrentTasks,
+    safetyPolicyAcceptedAt: tsToIso(volunteerData.updatedAt),
+  }] : [];
+  return {
+    ...(assistanceRequests.status === 'fulfilled' && { assistanceRequests: assistanceRequests.value }),
+    ...(pledges.status === 'fulfilled' && { pledges: pledges.value.map((p) => ({
+      ...p, supplierName: '', expiryDate: p.expiryIso ?? null, availableFrom: p.availableFromIso ?? '',
+      availableUntil: p.availableUntilIso ?? '', fulfilledQty: p.fulfilledQty ?? 0,
+    })) }),
+    ...(orgApplications.status === 'fulfilled' && { orgApplications: orgApplications.value }),
+    ...(notifications.status === 'fulfilled' && { notifications: notifications.value }),
+    ...(volunteer.status === 'fulfilled' && { volunteers }),
+    ...(taskAssignments.status === 'fulfilled' && { taskAssignments: taskAssignments.value }),
+    tasks,
+  };
+}
+
+export async function loadOrganizationWorkspace(uid: string) {
+  const memberships = await readScoped<{ orgId: string; status: string }>('organizationMembers', 'uid', uid);
+  const orgIds = [...new Set(memberships.filter((member) => member.status === 'active').map((member) => member.orgId))];
+  const workspaces = await Promise.all(orgIds.map(async (orgId) => {
+    const org = await getDocFromServer(doc(db, 'organizations', orgId));
+    if (org.data()?.verificationStatus !== 'verified') return null;
+    const [warehouses, batches, consignments, distributions, reservations, movements] = await Promise.all([
+      readScoped<Warehouse>('warehouses', 'orgId', orgId),
+      readScoped<InventoryBatch & { expiryIso?: string }>('inventoryBatches', 'orgId', orgId),
+      readScoped<Consignment>('consignments', 'sourceOrgId', orgId),
+      readScoped<DistributionEvent>('distributionEvents', 'orgId', orgId),
+      readScoped<Reservation>('reservations', 'sourceOrgId', orgId),
+      readScoped<InventoryMovement>('inventoryMovements', 'orgId', orgId),
+    ]);
+    return {
+      org: { ...org.data(), orgId } as Organization, warehouses, consignments, distributions, reservations, movements,
+      batches: batches.map((batch) => ({ ...batch, expiryDate: batch.expiryIso ?? batch.expiryDate ?? null })),
+    };
+  }));
+  return {
+    organizations: workspaces.flatMap((item) => item ? [item.org] : []),
+    warehouses: workspaces.flatMap((item) => item?.warehouses ?? []),
+    batches: workspaces.flatMap((item) => item?.batches ?? []),
+    consignments: workspaces.flatMap((item) => item?.consignments ?? []),
+    distributions: workspaces.flatMap((item) => item?.distributions ?? []),
+    reservations: workspaces.flatMap((item) => item?.reservations ?? []),
+    movements: workspaces.flatMap((item) => item?.movements ?? []),
+  };
+}
+
+export async function intakeInventoryLive(input: {
+  warehouseId: string;
+  resourceId: string;
+  lotCode: string;
+  qty: number;
+  condition: InventoryBatch['condition'];
+  expiryDate: string | null;
+  medicalAuthorized: boolean;
+  reason: string;
+}) {
+  const uid = auth.currentUser?.uid;
+  const resource = CATALOG_BY_ID[input.resourceId];
+  const lotCode = input.lotCode.trim().toUpperCase();
+  const reason = input.reason.trim();
+  if (!uid || !resource || !lotCode || lotCode.length > 80 || !reason || reason.length > 300
+    || !Number.isFinite(input.qty) || input.qty <= 0) throw new Error('A valid resource, lot, quantity and reason are required.');
+  const expiryIso = input.expiryDate ? new Date(input.expiryDate).toISOString() : null;
+  const warehouse = (await getDocFromServer(doc(db, 'warehouses', input.warehouseId))).data();
+  if (!warehouse || warehouse.status !== 'active') throw new Error('Select an active warehouse.');
+  const lot = doc(collection(db, 'inventoryBatches'));
+  const movement = doc(collection(db, 'inventoryMovements'));
+  const batch = writeBatch(db);
+  batch.set(lot, {
+    batchId: lot.id, warehouseId: input.warehouseId, orgId: warehouse.orgId,
+    resourceId: input.resourceId, baseUnit: resource.baseUnit, lotCode,
+    onHandQty: input.qty, availableQty: input.qty, reservedQty: 0, incomingQty: 0,
+    dispatchedQty: 0, damagedQty: 0, expiredQty: 0, condition: input.condition,
+    ...(expiryIso && { expiryIso }), medicalAuthorized: input.medicalAuthorized,
+    intakeMovementId: movement.id, version: 1, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  batch.set(movement, {
+    movementId: movement.id, batchId: lot.id, warehouseId: input.warehouseId, orgId: warehouse.orgId,
+    movementType: 'intake', deltaOnHand: input.qty, deltaReserved: 0, deltaDispatched: 0,
+    referenceType: 'manual_audit', referenceId: lot.id, reason, actorUid: uid, createdAt: serverTimestamp(),
+  });
+  await batch.commit();
+  return lot.id;
+}
+
+export async function markOwnNotificationRead(notificationId: string) {
+  await updateDoc(doc(db, 'notifications', notificationId), { read: true });
+}
+
+export async function withdrawPledgeLive(pledgeId: string) {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, 'pledges', pledgeId);
+    const pledge = (await tx.get(ref)).data();
+    if (!pledge || pledge.supplierUid !== uid) throw new Error('Pledge unavailable');
+    if (pledge.status === 'withdrawn') return;
+    if (!canTransitionPledge(pledge.status, 'withdrawn', pledge.committedQty).allowed) throw new Error('Pledge cannot be withdrawn');
+    tx.update(ref, { status: 'withdrawn', version: pledge.version + 1, updatedAt: serverTimestamp() });
+  });
+}
+
+export async function requestVolunteerAssignment(taskId: string) {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  const assignmentId = taskId + '_' + uid;
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, 'taskAssignments', assignmentId);
+    const taskRef = doc(db, 'tasks', taskId);
+    const [assignment, taskSnap] = await Promise.all([tx.get(ref), tx.get(taskRef)]);
+    if (assignment.exists()) return;
+    const task = taskSnap.data();
+    if (!task || task.status !== 'open' || task.isHazardousOrSpecialized || task.slotsFilled >= task.slotsNeeded) {
+      throw new Error('Task unavailable');
+    }
+    tx.set(ref, {
+      assignmentId, taskId, incidentId: task.incidentId, uid, status: 'proposed', safetyAcknowledged: true,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+  });
+}
+
+export async function updateOwnAssignment(
+  assignmentId: string,
+  status: 'accepted' | 'declined' | 'active' | 'completed' | 'cancelled',
+  hoursLogged?: number,
+) {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Sign in required');
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, 'taskAssignments', assignmentId);
+    const assignment = (await tx.get(ref)).data();
+    if (!assignment || assignment.uid !== uid) throw new Error('Assignment unavailable');
+    if (assignment.status === status) return;
+    tx.update(ref, {
+      status, updatedAt: serverTimestamp(),
+      ...(status === 'completed' && { hoursLogged: hoursLogged ?? 0 }),
+    });
+  });
+}
+
 export async function saveVolunteerProfileLive(
   profile: Pick<
     VolunteerProfile,
-    'displayName' | 'ageBracket' | 'skills' | 'languages' | 'preferredDistricts' | 'maxConcurrentTasks'
+    'displayName' | 'ageBracket' | 'skills' | 'languages' | 'preferredDistricts' | 'maxConcurrentTasks' | 'availabilityText'
   >
 ): Promise<void> {
   const uid = auth.currentUser?.uid;
@@ -431,6 +707,7 @@ export async function saveVolunteerProfileLive(
         preferredDistricts: profile.preferredDistricts.slice(0, 15),
         activeAssignmentsCount: 0,
         maxConcurrentTasks: profile.maxConcurrentTasks,
+        availabilityText: profile.availabilityText?.slice(0, 160) ?? '',
         safetyPolicyAccepted: true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -443,6 +720,7 @@ export async function saveVolunteerProfileLive(
         languages: profile.languages.slice(0, 10),
         preferredDistricts: profile.preferredDistricts.slice(0, 15),
         maxConcurrentTasks: profile.maxConcurrentTasks,
+        availabilityText: profile.availabilityText?.slice(0, 160) ?? '',
         safetyPolicyAccepted: true,
         updatedAt: serverTimestamp(),
       });
@@ -452,130 +730,13 @@ export async function saveVolunteerProfileLive(
   }
 }
 
-/**
- * Genuine Cloud Firestore atomic reservation transaction with idempotency lock,
- * optimistic version bump, and capped partial reservation (min(requested, U, available)).
- */
-export async function executeAtomicReservationLive(params: {
-  idempotencyKey: string;
-  allocationId: string;
-  incidentId: string;
-  requirementId: string;
-  batchId: string;
-  requestedQty: number;
-  overrideJustification?: string;
-}): Promise<{ reservedQty: number; remainingUnmet: number; replayed: boolean }> {
+export async function executeAtomicReservationLive(params: Parameters<typeof executeAtomicReservation>[2]) {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Sign in required.');
-  const path = `requirements/${params.requirementId}`;
   try {
-    return await runTransaction(db, async (tx) => {
-      const idemRef = doc(db, 'idempotencyKeys', params.idempotencyKey.slice(0, 120));
-      const reqRef = doc(db, 'requirements', params.requirementId);
-      const batRef = doc(db, 'inventoryBatches', params.batchId);
-
-      const [idemSnap, reqSnap, batSnap] = await Promise.all([
-        tx.get(idemRef),
-        tx.get(reqRef),
-        tx.get(batRef),
-      ]);
-
-      if (idemSnap.exists()) {
-        const rd = reqSnap.data() as Partial<Requirement> | undefined;
-        return { reservedQty: 0, remainingUnmet: Number(rd?.unallocatedQty ?? 0), replayed: true };
-      }
-      if (!reqSnap.exists() || !batSnap.exists()) {
-        throw new Error('Requirement or inventory batch not found.');
-      }
-
-      const r = reqSnap.data();
-      const b = batSnap.data();
-      const currentU = computeUnmetDemand(
-        Number(r.verifiedQty ?? 0),
-        Number(r.deliveredQty ?? 0),
-        Number(r.committedQty ?? 0)
-      );
-      const avail = Number(b.availableQty ?? 0);
-      const reservable = Math.min(params.requestedQty, currentU, avail);
-      if (reservable <= 0) {
-        throw new Error('409 CONFLICT: Requirement already met or batch out of stock.');
-      }
-
-      const nextC = Number(r.committedQty ?? 0) + reservable;
-      const nextU = computeUnmetDemand(Number(r.verifiedQty ?? 0), Number(r.deliveredQty ?? 0), nextC);
-      const nextReserved = Number(b.reservedQty ?? 0) + reservable;
-      const nextAvail = Number(b.onHandQty ?? 0) - nextReserved;
-      const resId = `rsv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const movId = `mov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const audId = `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-
-      tx.set(idemRef, {
-        keyHash: params.idempotencyKey.slice(0, 120),
-        actorUid: uid,
-        endpoint: 'allocations.approve',
-        createdAt: serverTimestamp(),
-      });
-      tx.update(reqRef, {
-        committedQty: nextC,
-        unallocatedQty: nextU,
-        version: Number(r.version ?? 1) + 1,
-        updatedAt: serverTimestamp(),
-      });
-      tx.update(batRef, {
-        reservedQty: nextReserved,
-        availableQty: nextAvail,
-        version: Number(b.version ?? 1) + 1,
-        updatedAt: serverTimestamp(),
-      });
-      tx.set(doc(db, 'reservations', resId), {
-        reservationId: resId,
-        allocationId: params.allocationId,
-        incidentId: params.incidentId,
-        requirementId: params.requirementId,
-        sourceType: 'inventory_batch',
-        sourceId: params.batchId,
-        sourceOrgId: String(b.orgId),
-        reservedQty: reservable,
-        dispatchedQty: 0,
-        deliveredQty: 0,
-        status: 'active',
-        version: 1,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      tx.set(doc(db, 'inventoryMovements', movId), {
-        movementId: movId,
-        batchId: params.batchId,
-        warehouseId: String(b.warehouseId),
-        orgId: String(b.orgId),
-        movementType: 'reserve',
-        deltaOnHand: 0,
-        deltaReserved: reservable,
-        deltaDispatched: 0,
-        referenceType: 'reservation',
-        referenceId: resId,
-        reason: `Atomic reservation for ${params.requirementId}`,
-        actorUid: uid,
-        createdAt: serverTimestamp(),
-      });
-      tx.set(doc(db, 'auditLogs', audId), {
-        auditId: audId,
-        actorUid: uid,
-        actorRole: 'incident_coordinator',
-        action: 'allocation.approved_reserved',
-        targetCollection: 'reservations',
-        targetId: resId,
-        incidentId: params.incidentId,
-        orgId: String(b.orgId),
-        reason: (params.overrideJustification ?? 'Coordinator approval').slice(0, 400),
-        summary: `Reserved ${reservable} of ${params.requestedQty} requested (remaining U=${nextU}).`,
-        createdAt: serverTimestamp(),
-      });
-
-      return { reservedQty: reservable, remainingUnmet: nextU, replayed: false };
-    });
+    return await executeAtomicReservation(db, uid, params);
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, OperationType.WRITE, 'requirements/' + params.requirementId);
   }
 }
 

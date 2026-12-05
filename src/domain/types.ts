@@ -7,6 +7,7 @@ export type PortalId =
   | 'ngo'
   | 'supplier'
   | 'admin'
+  | 'account'
   | 'map';
 
 export type PlatformRole =
@@ -523,6 +524,7 @@ export interface VolunteerProfile {
   verifiedQualifications: VerifiedQualification[];
   languages: string[];
   availabilitySlots: AvailabilitySlot[];
+  availabilityText?: string;
   preferredDistricts: string[];
   affiliatedOrgId?: string;
   verificationStatus: 'pending' | 'verified';
