@@ -37,7 +37,7 @@ export function OverviewPortal() {
         </section>
         <section className="field-availability" aria-labelledby="public-status">
           <div className="field-section-label"><MapPin size={17} aria-hidden="true" /> {hi ? 'सार्वजनिक राहत सेवाएँ' : 'Public relief services'}</div>
-          <h2 id="public-status">{status}</h2>
+          <h2 id="public-status" aria-live="polite">{status}</h2>
           {active ? (
             <ul className="field-incident-list">
               {dataset.incidents.slice(0, 3).map((incident) => <li key={incident.incidentId}>{hi ? incident.titleHi : incident.title}</li>)}

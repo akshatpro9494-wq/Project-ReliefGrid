@@ -241,9 +241,7 @@ export function CitizenPortal() {
             <h2 className="font-display font-semibold text-base text-[var(--field-ink)]">
               {t(lang, 'requestAidCta')}
             </h2>
-            <span className="text-[11px] text-[var(--field-muted)]">
-              {isOnline ? 'Autosaved locally' : 'Offline — will queue in IndexedDB'}
-            </span>
+            {requestsAvailable && (mode === 'simulation' || authUser) && <span className="text-xs text-[var(--field-muted)]">{isOnline ? hi ? 'ड्राफ़्ट इस डिवाइस पर सहेजे जाते हैं' : 'Drafts saved on this device' : t(lang, 'offline')}</span>}
           </div>
 
           {submittedReceipt && (

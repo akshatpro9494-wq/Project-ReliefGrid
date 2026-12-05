@@ -89,6 +89,7 @@
 .field-tools { display: flex; align-items: center; gap: .25rem; }
 .field-icon, .field-account { min-width: 2.75rem; min-height: 2.75rem; display: inline-flex; justify-content: center; align-items: center; gap: .5rem; border-radius: 4px; position: relative; }
 .field-icon:hover, .field-account:hover { background: var(--field-active); }
+.field-account:disabled { opacity: .65; }
 .field-account { padding-inline: .6rem; font-size: .85rem; font-weight: 680; }
 .field-tool-count { position: absolute; inset: .15rem .1rem auto auto; min-width: 1rem; padding: 0 .15rem; background: var(--amber); color: var(--midnight); font-size: .67rem; line-height: 1.1rem; }
 .field-main { flex: 1; padding-block: 2rem 6rem; }
@@ -122,7 +123,7 @@
 .field-emergency svg { flex: none; color: var(--field-danger); }
 .field-emergency a { color: var(--field-danger); font-weight: 750; text-decoration: underline; text-underline-offset: .18em; }
 .field-home-main { display: grid; align-items: center; gap: clamp(1.75rem, 4vw, 4rem); padding-block: clamp(2rem, 6vw, 5rem); }
-.field-intro h1 { color: var(--field-ink); font-size: clamp(2.3rem, 5.5vw, 5.15rem); line-height: 1.02; letter-spacing: -.058em; font-weight: 770; text-wrap: initial; }
+.field-intro h1 { color: var(--field-ink); font-size: clamp(2.15rem, 4.7vw, 4.1rem); line-height: 1.02; letter-spacing: -.058em; font-weight: 770; text-wrap: initial; }
 .field-intro p { max-width: 34rem; margin-top: 1.35rem; font-size: clamp(1rem, 1.5vw, 1.15rem); line-height: 1.6; color: var(--field-muted); }
 .field-home-actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1.6rem; }
 .field-button { min-height: 2.85rem; display: inline-flex; align-items: center; justify-content: center; gap: .5rem; padding: .55rem .85rem; background: var(--field-surface); color: var(--field-ink); border: 1px solid var(--field-control-border); border-radius: 4px; font-size: .9rem; font-weight: 680; transition: background-color 140ms var(--field-ease), transform 100ms var(--field-ease); }

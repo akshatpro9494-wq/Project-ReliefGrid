@@ -136,12 +136,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               </button>
             )}
             <button type="button" className="field-icon" aria-label={panelTitles.preferences} title={panelTitles.preferences} onClick={() => open('preferences')}><Settings size={18} aria-hidden="true" /></button>
-            {!authLoading && (
-              <button type="button" className="field-account" aria-label={t(lang, authUser ? 'signOut' : 'signIn')} onClick={() => void (authUser ? handleSignOut() : handleSignIn())}>
+              <button type="button" className="field-account" disabled={authLoading} aria-label={t(lang, authUser ? 'signOut' : 'signIn')} onClick={() => void (authUser ? handleSignOut() : handleSignIn())}>
                 {authUser ? <LogOut size={17} aria-hidden="true" /> : <LogIn size={17} aria-hidden="true" />}
                 <span>{authUser ? t(lang, 'signOut') : hi ? 'साइन इन' : 'Sign in'}</span>
               </button>
-            )}
           </div>
         </div>
       </header>
