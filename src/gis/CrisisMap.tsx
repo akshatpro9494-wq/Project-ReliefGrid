@@ -112,7 +112,9 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
       pts.push(z.centroid);
       for (const [lng, lat] of z.polygonCoords) pts.push({ lat, lng });
     }
-    for (const c of visibleCenters) pts.push({ lat: c.location.lat, lng: c.location.lng });
+    for (const { location: { lat, lng } } of visibleCenters) {
+      if (lat !== null && lng !== null) pts.push({ lat, lng });
+    }
     for (const w of visibleWarehouses) pts.push({ lat: w.location.lat, lng: w.location.lng });
     if (pts.length === 0) return { minLat: 10.6, maxLat: 11.1, minLng: 78.5, maxLng: 79.1 };
     let minLat = Infinity;
@@ -468,17 +470,19 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
 
               {/* Relief Centres */}
               {visibleCenters.map((c: ReliefCenter) => {
+                const { lat, lng } = c.location;
+                if (lat === null || lng === null) return null;
                 const coords =
                   c.visibilityTier === 'sensitive' && !revealSensitive
-                    ? coarsenCoordinates(c.location.lat, c.location.lng)
-                    : c.location;
+                    ? coarsenCoordinates(lat, lng)
+                    : { lat, lng };
                 const p = project(coords.lat, coords.lng);
                 const isSensitive = c.visibilityTier === 'sensitive';
                 return (
                   <g key={c.centerId}>
                     <circle
-                      cx={p.x + 18}
-                      cy={p.y - 10}
+                      cx={p.x}
+                      cy={p.y}
                       r={isSensitive ? 6 : 4.5}
                       fill={isSensitive ? '#E56860' : '#32B88A'}
                       stroke="#101C28"
@@ -759,7 +763,8 @@ export function CrisisMap({ compact = false }: CrisisMapProps) {
                           {c.reportedOccupancy}/{c.verifiedCapacity}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[var(--field-muted)] truncate">{c.location.addressText}</p>
+                      <p className="text-[11px] text-[var(--field-muted)]">{c.location.addressText}</p>
+                      {(c.location.lat === null || c.location.lng === null) && <p className="text-[11px] text-[var(--field-muted)]">{lang === 'hi' ? 'नक्शे की स्थिति प्रकाशित नहीं है।' : 'Map location is unavailable.'}</p>}
                       {stale && (
                         <p className="text-[11px] text-[var(--field-amber)]">{t(lang, 'staleOccupancyWarn')}</p>
                       )}

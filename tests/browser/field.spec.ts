@@ -103,7 +103,7 @@ test('capture representative Crisis Field workspaces', async ({ page }) => {
     for (const [route, heading] of routes) {
       await page.goto('/' + route + (simulation ? '?sim=1' : ''));
       if (simulation) await expect(page.getByText('FICTIONAL DATA ONLY')).toBeVisible();
-      await expect(page.getByRole('heading', { name: heading, exact: simulation })).toBeVisible();
+      await expect(page.getByRole('heading', { name: heading, exact: route !== '' })).toBeVisible();
       await page.screenshot({ path: join(folder, (route.replace('/', '-') || 'home') + '-' + mode + '.png'), animations: 'disabled' });
     }
   }

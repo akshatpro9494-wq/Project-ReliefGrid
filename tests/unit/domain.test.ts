@@ -453,7 +453,7 @@ test('Analytics cap fulfillment, keep pledges separate, strip sensitive shelters
   const geo = exportPublicGeoJson({
     incident: sim.incident!,
     zones: sim.zones,
-    centers: sim.centers,
+    centers: [...sim.centers, { ...sim.centers[0], centerId: 'without-coordinates', location: { ...sim.centers[0].location, lat: null, lng: null } }],
     requirements: sim.requirements,
     includeRestricted: true,
   });
@@ -461,6 +461,7 @@ test('Analytics cap fulfillment, keep pledges separate, strip sensitive shelters
     (f) => (f.properties as Record<string, unknown>).centerId === 'sim_ctr_sensitive'
   );
   assert.equal(hasSensitive, false);
+  assert.ok(!geo.features.some((feature) => (feature.properties as Record<string, unknown>).centerId === 'without-coordinates'));
 
   const csv = exportOcha3w4wCsv({
     incident: sim.incident!,

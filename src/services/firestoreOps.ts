@@ -212,7 +212,7 @@ export async function loadPublicIncidentsLive(): Promise<Incident[]> {
       limit(25)
     );
     const snaps = await getDocs(q);
-    return snaps.docs.map((s) => {
+    return snaps.docs.filter((snapshot) => snapshot.data().isSimulation !== true && !/^sim[-_]/i.test(snapshot.id)).map((s) => {
       const d = s.data();
       return {
         incidentId: s.id,
@@ -248,7 +248,7 @@ export async function loadPublicReliefCentersLive(): Promise<ReliefCenter[]> {
       limit(50)
     );
     const snaps = await getDocs(q);
-    return snaps.docs.map((s) => {
+    return snaps.docs.filter((snapshot) => !/^sim[-_]/i.test(String(snapshot.data().incidentId ?? ''))).map((s) => {
       const d = s.data();
       return {
         centerId: s.id,
@@ -258,15 +258,15 @@ export async function loadPublicReliefCentersLive(): Promise<ReliefCenter[]> {
         name: String(d.name ?? ''),
         visibilityTier: 'public',
         location: {
-          lat: Number(d.lat ?? 20.59),
-          lng: Number(d.lng ?? 78.96),
+          lat: typeof d.lat === 'number' && Number.isFinite(d.lat) && Math.abs(d.lat) <= 90 ? d.lat : null,
+          lng: typeof d.lng === 'number' && Number.isFinite(d.lng) && Math.abs(d.lng) <= 180 ? d.lng : null,
           geohash: '',
           addressText: String(d.addressText ?? ''),
         },
-        operationalStatus: d.operationalStatus ?? 'open',
+        operationalStatus: d.operationalStatus ?? 'preparing',
         verifiedCapacity: Number(d.verifiedCapacity ?? 0),
         reportedOccupancy: Number(d.reportedOccupancy ?? 0),
-        capacityVerifiedAt: tsToIso(d.capacityVerifiedAt ?? d.updatedAt),
+        capacityVerifiedAt: d.capacityVerifiedAt == null ? '' : tsToIso(d.capacityVerifiedAt),
         accessibilityFeatures: [],
         availableResources: [],
         contactChannel: String(d.contactChannel ?? ''),

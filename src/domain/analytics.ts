@@ -368,7 +368,7 @@ export function exportPublicGeoJson(input: {
 
   for (const c of input.centers) {
     // Hard privacy rule: NEVER include 'sensitive' shelters in GeoJSON exports
-    if (c.visibilityTier === 'sensitive') continue;
+    if (c.visibilityTier === 'sensitive' || c.location.lat === null || c.location.lng === null) continue;
     if (!input.includeRestricted && (!c.publicVisible || c.visibilityTier !== 'public')) continue;
     features.push({
       type: 'Feature',
