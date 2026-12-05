@@ -9,6 +9,8 @@
 
 ## Table of Contents
 
+For current P3 status and verification evidence, see the [P3 release report](./P3_FINAL_PRODUCTION_RELEASE_REPORT.md). The design and acceptance requirements below provide historical context.
+
 1. [Executive Summary](#1-executive-summary)
 2. [Problem Statement & Product Scope](#2-problem-statement--product-scope)
 3. [Core Engineering Principles & Operational Guardrails](#3-core-engineering-principles--operational-guardrails)

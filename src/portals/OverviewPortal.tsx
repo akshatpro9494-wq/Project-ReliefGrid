@@ -3,10 +3,13 @@ import { t } from '../i18n/translations';
 import { useReliefGrid } from '../state/ReliefGridContext';
 
 export function OverviewPortal() {
-  const { dataset, mode, metrics, lang, setPortal, liveConnection, publicDataLoading, isOnline } = useReliefGrid();
+  const { dataset, mode, metrics, lang, setPortal, liveConnection, publicDataLoading, isOnline, health } = useReliefGrid();
   const hi = lang === 'hi';
+  const informational = !import.meta.env.DEV && health?.config.firebaseAccessEnabled !== true;
   const active = dataset.incidents.length > 0;
-  const status = active
+  const status = informational
+    ? hi ? 'राहत सेवाएँ अभी उपलब्ध नहीं हैं' : 'Relief operations are currently unavailable'
+    : active
     ? hi ? 'राहत अभियान सक्रिय हैं' : 'Relief operations are active'
     : !isOnline || liveConnection?.reachable === false
       ? hi ? 'वर्तमान स्थिति उपलब्ध नहीं है' : 'Current status unavailable'
@@ -29,7 +32,9 @@ export function OverviewPortal() {
       <div className="field-home-main">
         <section className="field-intro">
           <h1>{hi ? <>ज़रूरत की जगह पर,<br />ज़रूरत के समय राहत।</> : <>Every resource.<br />Where it’s needed.<br />When it’s needed.</>}</h1>
-          <p>{hi ? 'राहत की ज़रूरत बताने, पास के केंद्र खोजने और स्थानीय राहत कार्यों में सहयोग करने की जगह।' : 'Request relief, find approved centres, or help local organizations get supplies to the people who need them.'}</p>
+          <p>{informational
+            ? hi ? 'ReliefGrid स्थानीय राहत संगठनों के लिए एक समन्वय मंच है।' : 'ReliefGrid is a coordination platform for local relief organizations.'
+            : hi ? 'राहत की ज़रूरत बताने, पास के केंद्र खोजने और स्थानीय राहत कार्यों में सहयोग करने की जगह।' : 'Request relief, find approved centres, or help local organizations get supplies to the people who need them.'}</p>
           <div className="field-home-actions">
             <button type="button" className="field-button field-primary" onClick={() => setPortal('citizen')}>{t(lang, 'requestAidCta')} <ArrowRight size={18} aria-hidden="true" /></button>
             <button type="button" className="field-button" onClick={() => setPortal('map')}><MapPin size={17} aria-hidden="true" /> {hi ? 'राहत केंद्र खोजें' : 'Find relief centres'}</button>

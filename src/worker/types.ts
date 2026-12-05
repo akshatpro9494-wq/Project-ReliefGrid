@@ -24,6 +24,9 @@ export interface ReliefGridWorkerEnv {
 
   // Non-secret public runtime variables (wrangler.jsonc `vars`)
   APP_ENV?: string;
+  RELIEFGRID_FIREBASE_ENABLED?: string;
+  FIREBASE_AUTH_PROXY_ENABLED?: string;
+  RELEASE_VERSION?: { id: string; tag?: string };
   AI_PROVIDER?: string;
   FIREBASE_PROJECT_ID?: string;
   FIRESTORE_DATABASE_ID?: string;

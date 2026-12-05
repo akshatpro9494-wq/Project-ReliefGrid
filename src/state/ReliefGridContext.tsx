@@ -74,6 +74,7 @@ export interface ApiHealthSnapshot {
   };
   config: {
     firebaseClientConfigured: boolean;
+    firebaseAccessEnabled?: boolean;
     firebaseAuthConfigured: boolean;
     tokenVerifierMode?: string;
     firestoreDatabaseConfigured: boolean;
@@ -300,6 +301,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
   const [liveConnection, setLiveConnection] = useState<LiveConnectionStatus | null>(null);
   const [publicDataLoading, setPublicDataLoading] = useState(true);
   const [health, setHealth] = useState<ApiHealthSnapshot | null>(null);
+  const firebaseEnabled = import.meta.env.DEV || health?.config.firebaseAccessEnabled === true;
 
   const [navigatorOnline, setNavigatorOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine
@@ -369,8 +371,18 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
   // Load public data after the shell renders.
   useEffect(() => {
     void refreshHealth(false);
+  }, [refreshHealth]);
+
+  useEffect(() => {
+    if (!firebaseEnabled) {
+      setPublicDataLoading(false);
+      return;
+    }
+    let current = true;
+    setPublicDataLoading(true);
     void import('../services/firestoreOps').then(async (firestore) => {
       const status = await firestore.testFirestoreConnection();
+      if (!current) return;
       setLiveConnection(status);
       if (status.reachable) {
         void Promise.allSettled([
@@ -378,6 +390,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
           firestore.loadPublicIncidentsLive(),
           firestore.loadPublicReliefCentersLive(),
         ]).then(([settingsRes, incRes, ctrRes]) => {
+          if (!current) return;
           setPublicDataLoading(false);
           if (incRes.status === 'rejected' || ctrRes.status === 'rejected') {
             setLiveConnection({ ...status, reachable: false });
@@ -400,17 +413,28 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
         setPublicDataLoading(false);
       }
     }).catch(() => {
+      if (!current) return;
       setPublicDataLoading(false);
       setLiveConnection({ checked: true, reachable: false, offlineDetected: !navigator.onLine, detail: '', checkedAt: new Date().toISOString() });
     });
-  }, [refreshHealth]);
+    return () => { current = false; };
+  }, [firebaseEnabled]);
 
   useEffect(() => {
+    if (!firebaseEnabled) {
+      setAuthLoading(false);
+      return;
+    }
     let unsubscribe: (() => void) | undefined;
     let current = true;
     let authChange = 0;
     void import('../services/firestoreOps').then((firestore) => {
       if (!current) return;
+      void firestore.completeGoogleRedirect().catch(() => {
+        if (current) notify(window.localStorage.getItem('rg_lang') === 'hi'
+          ? 'साइन इन पूरा नहीं हुआ। फिर कोशिश करें।'
+          : 'Sign-in could not be completed. Please try again.', 'red');
+      });
       unsubscribe = firestore.watchAuth(async (user) => {
         const change = ++authChange;
         const isCurrent = () => current && change === authChange;
@@ -443,7 +467,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
     };
     // The subscription must survive language changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [firebaseEnabled, notify]);
 
   useEffect(() => {
     if (!authUser || !incidentId) return;
@@ -522,13 +546,17 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
   }, [notify]);
 
   const handleSignIn = useCallback(async () => {
+    if (!firebaseEnabled) {
+      notify(lang === 'hi' ? 'खाता और राहत सेवाएँ अभी उपलब्ध नहीं हैं।' : 'Account access and relief operations are currently unavailable.', 'amber');
+      return;
+    }
     try {
-      await (await import('../services/firestoreOps')).signInWithGoogle();
-      notify(lang === 'hi' ? 'आप साइन इन हैं।' : 'Signed in.', 'emerald');
+      const user = await (await import('../services/firestoreOps')).signInWithGoogle();
+      if (user) notify(lang === 'hi' ? 'आप साइन इन हैं।' : 'Signed in.', 'emerald');
     } catch {
       notify(lang === 'hi' ? 'साइन इन पूरा नहीं हुआ। फिर कोशिश करें।' : 'Sign-in could not be completed. Please try again.', 'red');
     }
-  }, [lang, notify]);
+  }, [firebaseEnabled, lang, notify]);
 
   const handleSignOut = useCallback(async () => {
     const uid = authUser?.uid;

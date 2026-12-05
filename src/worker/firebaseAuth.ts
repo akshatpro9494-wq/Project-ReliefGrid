@@ -214,6 +214,10 @@ export async function verifyFirebaseIdToken(
     const decoder = new TextDecoder('utf-8', { fatal: true });
     header = JSON.parse(decoder.decode(base64UrlToBytes(headerB64)));
     payload = JSON.parse(decoder.decode(base64UrlToBytes(payloadB64)));
+    if (!header || typeof header !== 'object' || Array.isArray(header)
+      || !payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return { ok: false, status: 401, code: 'AUTH_MALFORMED_TOKEN', message: 'Could not parse bearer token.' };
+    }
     signatureBytes = base64UrlToBytes(sigB64);
   } catch {
     return { ok: false, status: 401, code: 'AUTH_MALFORMED_TOKEN', message: 'Could not parse bearer token.' };
@@ -240,15 +244,15 @@ export async function verifyFirebaseIdToken(
   if (typeof payload.sub !== 'string' || payload.sub.trim().length === 0 || payload.sub.length > 128) {
     return { ok: false, status: 401, code: 'AUTH_INVALID_SUBJECT', message: 'Token subject is invalid.' };
   }
-  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= nowSec - CLOCK_SKEW_SEC) {
+  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= nowSec) {
     return { ok: false, status: 401, code: 'AUTH_TOKEN_EXPIRED', message: 'Authentication token has expired.' };
   }
   if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat) || payload.iat > nowSec + CLOCK_SKEW_SEC) {
     return { ok: false, status: 401, code: 'AUTH_INVALID_IAT', message: 'Token issued-at claim is invalid.' };
   }
   const authTime = typeof payload.auth_time === 'number' && Number.isFinite(payload.auth_time) ? payload.auth_time : null;
-  if (authTime !== null && authTime > nowSec + CLOCK_SKEW_SEC) {
-    return { ok: false, status: 401, code: 'AUTH_INVALID_AUTH_TIME', message: 'Token auth_time claim is in the future.' };
+  if (authTime === null || authTime < 0 || authTime > nowSec + CLOCK_SKEW_SEC || authTime > payload.iat) {
+    return { ok: false, status: 401, code: 'AUTH_INVALID_AUTH_TIME', message: 'Token auth_time claim is invalid.' };
   }
 
   // Fetch signing key (with single forced refresh on cache miss for seamless Google key rotation)

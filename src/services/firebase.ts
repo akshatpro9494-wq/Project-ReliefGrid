@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, onAuthStateChanged, type Auth, type User } from 'firebase/auth';
+import { getAuth, getRedirectResult, GoogleAuthProvider, onAuthStateChanged, type Auth, type User } from 'firebase/auth';
 import {
   doc,
   getDocFromServer,
@@ -47,11 +47,16 @@ export const FIREBASE_META = {
   authDomain: firebaseConfig.authDomain || '',
 };
 
+export const supportsSameOriginAuthRedirect = import.meta.env.VITE_FIREBASE_USE_SAME_ORIGIN_AUTH === 'true'
+  && typeof window !== 'undefined' && window.location.protocol === 'https:';
+
 let app: FirebaseApp;
 if (getApps().length > 0) {
   app = getApp();
 } else {
-  app = initializeApp(firebaseConfig);
+  app = initializeApp(supportsSameOriginAuthRedirect
+    ? { ...firebaseConfig, authDomain: window.location.host }
+    : firebaseConfig);
 }
 
 // CRITICAL: Pass provisioned firestoreDatabaseId so reads/writes target this dedicated database
@@ -62,6 +67,10 @@ export const db: Firestore = firebaseConfig.firestoreDatabaseId
 export const auth: Auth = getAuth(app);
 export function watchAuth(onChange: (user: User | null) => void): () => void {
   return onAuthStateChanged(auth, onChange);
+}
+
+export async function completeGoogleRedirect(): Promise<void> {
+  if (supportsSameOriginAuthRedirect) await getRedirectResult(auth);
 }
 
 export const googleProvider = new GoogleAuthProvider();

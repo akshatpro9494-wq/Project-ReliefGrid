@@ -12,7 +12,7 @@ import {
   where,
   type Timestamp,
 } from 'firebase/firestore';
-import { signInWithPopup, signOut, type User } from 'firebase/auth';
+import { signInWithPopup, signInWithRedirect, signOut, type User } from 'firebase/auth';
 import { computeUnmetDemand } from '../domain/inventory';
 import { DEFAULT_LIVE_SETTINGS } from '../domain/workspace';
 import type {
@@ -33,6 +33,7 @@ import {
   googleProvider,
   handleFirestoreError,
   OperationType,
+  supportsSameOriginAuthRedirect,
 } from './firebase';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'akshatsingore@gmail.com';
@@ -45,10 +46,15 @@ function tsToIso(val: unknown): string {
   return new Date().toISOString();
 }
 
-export async function signInWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  await ensureUserProfile(result.user);
-  return result.user;
+export async function signInWithGoogle(): Promise<User | null> {
+  try {
+    return (await signInWithPopup(auth, googleProvider)).user;
+  } catch (error) {
+    const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
+    if (!supportsSameOriginAuthRedirect || (code !== 'auth/popup-blocked' && code !== 'auth/operation-not-supported-in-this-environment')) throw error;
+    await signInWithRedirect(auth, googleProvider);
+    return null;
+  }
 }
 
 export async function signOutReliefGrid(): Promise<void> {
@@ -115,7 +121,7 @@ export async function ensureUserProfile(user: User, preferredLang: Language = 'e
       preferredLang: data.preferredLang === 'hi' ? 'hi' : 'en',
       platformRole: (data.platformRole as PlatformRole) ?? 'citizen',
       status: data.status === 'suspended' ? 'suspended' : 'active',
-      isPlatformAdmin: isBootstrapAdmin || isAdminDoc || data.platformRole === 'platform_admin',
+      isPlatformAdmin: isBootstrapAdmin || isAdminDoc,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -604,4 +610,4 @@ export async function loadMyRequestsLive(uid: string): Promise<AssistanceRequest
   }
 }
 
-export { testFirestoreConnection, watchAuth } from './firebase';
+export { completeGoogleRedirect, testFirestoreConnection, watchAuth } from './firebase';

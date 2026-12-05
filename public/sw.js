@@ -1,5 +1,5 @@
-const CACHE_NAME = 'reliefgrid-shell-v4';
-const PUBLIC_API_CACHE = 'reliefgrid-public-v4';
+const CACHE_NAME = 'reliefgrid-shell-v5';
+const PUBLIC_API_CACHE = 'reliefgrid-public-v5';
 const SHELL_ASSETS = [
   '/appearance.js',
   '/manifest.webmanifest',
@@ -7,20 +7,6 @@ const SHELL_ASSETS = [
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/apple-touch-icon.png',
-];
-
-// Sensitive routes explicitly excluded from Service Worker caching (OFF-001)
-const EXCLUDED_PATTERNS = [
-  /\/api\/v1\/admin\//,
-  /\/api\/v1\/allocations\//,
-  /\/api\/v1\/auth\//,
-  /\/api\/v1\/maintenance\//,
-  /\/api\/v1\/requests\/track/,
-  /\/api\/v1\/audit/,
-  /\/api\/v1\/ai\//,
-  /identitytoolkit\.googleapis\.com/,
-  /securetoken\.googleapis\.com/,
-  /firebasestorage\.googleapis\.com/,
 ];
 
 async function cacheShell() {
@@ -54,17 +40,16 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
-  const url = request.url;
-  if (EXCLUDED_PATTERNS.some((pattern) => pattern.test(url))) {
-    return; // NetworkOnly for sensitive/auth/signed URLs
-  }
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || request.headers.has('authorization')) return;
+  const path = url.pathname;
 
-  // Public health or catalog: NetworkFirst with bounded fallback
-  if (url.includes('/api/health') || url.includes('/api/v1/public/')) {
+  // The public catalog is the only API response eligible for offline storage.
+  if (path === '/api/v1/public/catalog' && !url.search) {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && res.headers.get('cache-control')?.includes('public')) {
             const copy = res.clone();
             caches.open(PUBLIC_API_CACHE).then((cache) => cache.put(request, copy));
           }
@@ -74,9 +59,10 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
+  if (path === '/api' || path.startsWith('/api/') || path.startsWith('/__/')) return;
 
   // The canonical root shell is shared by SPA routes. API and cross-origin responses never use it.
-  if (request.mode === 'navigate' && new URL(url).origin === self.location.origin) {
+  if (request.mode === 'navigate') {
     event.respondWith(fetch(request).catch(async () => {
       const shell = await caches.open(CACHE_NAME);
       return await shell.match('/') ?? new Response('ReliefGrid is unavailable offline.', { status: 503 });
@@ -85,8 +71,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Static app assets: StaleWhileRevalidate
-  const reqUrl = new URL(url);
-  if (reqUrl.origin === self.location.origin) {
+  if (SHELL_ASSETS.includes(path) || path.startsWith('/assets/')) {
     event.respondWith(
       caches.match(request).then((cached) => {
         const network = fetch(request)

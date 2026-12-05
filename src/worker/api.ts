@@ -43,6 +43,8 @@ import {
 } from './security';
 import type { ReliefGridWorkerEnv, WorkerExecutionContext } from './types';
 
+declare const RELIEFGRID_EXERCISE_APIS: false | undefined;
+
 export interface ApiHandlerDependencies {
   fetchFn?: typeof fetch;
   jwksOverride?: { keys: JsonWebKeyWithKid[] };
@@ -131,6 +133,8 @@ export async function handleApiRequest(
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method.toUpperCase();
   const maxBodyBytes = getMaxBodyBytes(env);
+  const production = env.APP_ENV === 'production';
+  const firebaseEnabled = !production || env.RELIEFGRID_FIREBASE_ENABLED === 'true';
 
   try {
     // ── GET /api/health ───────────────────────────────────────────────────────
@@ -183,7 +187,7 @@ export async function handleApiRequest(
         detail: 'Pass ?verify=1 to run a live Firestore REST read-only reachability probe.',
       };
 
-      if (url.searchParams.get('verify') === '1' && projectId && projectId !== 'remixed-project-id') {
+      if (firebaseEnabled && url.searchParams.get('verify') === '1' && projectId && projectId !== 'remixed-project-id') {
         const client = new FirestoreRestClient({
           projectId,
           databaseId,
@@ -219,10 +223,13 @@ export async function handleApiRequest(
             name: 'ReliefGrid',
             version: '1.5.0',
             environment: env.APP_ENV || 'development',
+            deploymentVersion: env.RELEASE_VERSION?.id ?? null,
+            revision: env.RELEASE_VERSION?.tag ?? null,
             simulationModeEnv: env.VITE_SIMULATION_MODE === 'true',
           },
           config: {
             firebaseClientConfigured: appConfigured,
+            firebaseAccessEnabled: firebaseEnabled,
             firebaseAuthConfigured: authDomainConfigured && Boolean(projectId),
             tokenVerifierMode: 'webcrypto_rs256_jwks',
             firestoreDatabaseConfigured: Boolean(projectId && databaseId),
@@ -234,16 +241,17 @@ export async function handleApiRequest(
             cronSecretConfigured: Boolean(env.CRON_SECRET && env.CRON_SECRET.trim().length > 0),
           },
           liveVerification: {
-            note: 'Configuration presence is strictly distinct from verified live persistence. Client SDK checks Firestore reachability on boot via getDocFromServer; pass ?verify=1 for a live Worker REST check.',
-            firestoreRestProbe: restProbe,
+            note: 'Configuration and service verification are reported separately.',
+            firestoreRestProbe: firebaseEnabled ? restProbe : { ...restProbe, detail: 'Firestore probing is disabled for this release.' },
+            firebaseAuthenticationVerified: false,
             firestorePersistenceVerified: false,
-            storageBucketProvisioned: storageConfigured
-              ? 'configured_pending_live_upload_check'
-              : 'unprovisioned_or_disabled',
+            storageBucketProvisioned: 'unverified',
+            storagePersistenceVerified: false,
           },
           operationalFlags: {
-            source: 'default_safe_posture_read_live_firestore_doc_for_overrides',
-            publicIncidentInfo: DEFAULT_LIVE_SETTINGS.publicIncidentInfo,
+            source: firebaseEnabled ? 'defaults_only' : 'informational_release',
+            institutionalActivation: firebaseEnabled ? 'unverified' : 'disabled',
+            publicIncidentInfo: firebaseEnabled && DEFAULT_LIVE_SETTINGS.publicIncidentInfo,
             citizenRequests: DEFAULT_LIVE_SETTINGS.citizenRequests,
             orgOnboarding: DEFAULT_LIVE_SETTINGS.orgOnboarding,
             volunteerRegistration: DEFAULT_LIVE_SETTINGS.volunteerRegistration,
@@ -319,6 +327,9 @@ export async function handleApiRequest(
           'Missing or invalid Authorization: Bearer <Firebase ID Token> header.'
         );
       }
+      if (!firebaseEnabled) {
+        return errorResponse(request, env, 503, 'FIREBASE_DISABLED', 'Account access is unavailable.');
+      }
 
       const saCreds = parseServiceAccountJson(env.FIREBASE_SERVICE_ACCOUNT_JSON);
       let saToken: string | undefined;
@@ -365,6 +376,9 @@ export async function handleApiRequest(
     if (pathname === '/api/v1/allocations/recommend') {
       if (method === 'OPTIONS') return handlePreflight(request, env, 'POST, OPTIONS');
       if (method !== 'POST') return methodNotAllowed(request, env, 'POST, OPTIONS');
+      if (!firebaseEnabled) {
+        return errorResponse(request, env, 503, 'OPERATIONS_DISABLED', 'Allocation workspaces are unavailable.');
+      }
 
       const rl = await checkRateLimit({
         request,
@@ -443,7 +457,7 @@ export async function handleApiRequest(
     }
 
     // ── POST /api/v1/allocations/simulate-concurrency ─────────────────────────
-    if (pathname === '/api/v1/allocations/simulate-concurrency' && env.APP_ENV !== 'production') {
+    if (typeof RELIEFGRID_EXERCISE_APIS === 'undefined' && !production && pathname === '/api/v1/allocations/simulate-concurrency') {
       if (method === 'OPTIONS') return handlePreflight(request, env, 'POST, OPTIONS');
       if (method !== 'POST') return methodNotAllowed(request, env, 'POST, OPTIONS');
 
@@ -567,6 +581,9 @@ export async function handleApiRequest(
     if (pathname === '/api/v1/duplicates/score') {
       if (method === 'OPTIONS') return handlePreflight(request, env, 'POST, OPTIONS');
       if (method !== 'POST') return methodNotAllowed(request, env, 'POST, OPTIONS');
+      if (!firebaseEnabled) {
+        return errorResponse(request, env, 503, 'OPERATIONS_DISABLED', 'Duplicate review is unavailable.');
+      }
 
       const rl = await checkRateLimit({
         request,
@@ -597,6 +614,9 @@ export async function handleApiRequest(
     if (pathname === '/api/v1/volunteers/match') {
       if (method === 'OPTIONS') return handlePreflight(request, env, 'POST, OPTIONS');
       if (method !== 'POST') return methodNotAllowed(request, env, 'POST, OPTIONS');
+      if (!firebaseEnabled) {
+        return errorResponse(request, env, 503, 'OPERATIONS_DISABLED', 'Volunteer assignments are unavailable.');
+      }
 
       const rl = await checkRateLimit({
         request,
@@ -629,7 +649,7 @@ export async function handleApiRequest(
     }
 
     // ── GET /api/v1/benchmark (Reproducible 3-Scenario Benchmark) ─────────────
-    if (pathname === '/api/v1/benchmark' && env.APP_ENV !== 'production') {
+    if (typeof RELIEFGRID_EXERCISE_APIS === 'undefined' && !production && pathname === '/api/v1/benchmark') {
       if (method === 'OPTIONS') return handlePreflight(request, env, 'GET, OPTIONS');
       if (method !== 'GET') return methodNotAllowed(request, env, 'GET, OPTIONS');
 
@@ -665,7 +685,7 @@ export async function handleApiRequest(
     }
 
     // ── POST /api/v1/interop/export (CSV / JSON / GeoJSON / OCHA 3W-4W) ───────
-    if (pathname === '/api/v1/interop/export') {
+    if (typeof RELIEFGRID_EXERCISE_APIS === 'undefined' && !production && pathname === '/api/v1/interop/export') {
       if (method === 'OPTIONS') return handlePreflight(request, env, 'POST, OPTIONS');
       if (method !== 'POST') return methodNotAllowed(request, env, 'POST, OPTIONS');
 

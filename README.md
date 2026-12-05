@@ -8,26 +8,27 @@ ReliefGrid is a humanitarian disaster-relief coordination platform and offline-f
 
 ## Highlights
 
-- **Honest Live Mode + Isolated Simulation Sandbox:** Boots to clean Live Firebase Mode with zero fabricated disasters. Launch `?sim=1` to run the isolated **Kaveri Delta Monsoon Flood Drill (`SIM-2026-KAVERI-FLOOD`)** with a persistent amber warning banner.
+- **Public information and isolated local exercises.** The production configuration serves public guidance and keeps Firebase account access off until the live safeguards are verified. The local development server supports isolated exercises via `?sim=1`.
 - **Six Role-Isolated Portals:** Overview, GIS Map (Schematic SVG + lazy MapLibre GL JS), Citizen, Volunteer, NGO Ops (FEFO lots, QR consignments, OCHA 3W/4W exports), Supplier (physical pledges only — zero payments/UPI), and Command & Governance (separate Incident Coordinator & PII-shielded Platform Admin tabs).
 - **Deterministic Algorithms (`ALG-001`..`ALG-006`):** Verified unmet demand accounting `U = max(0, R − D − C)`, unit normalization, equitable FEFO allocation (`ALG-003`/`ALG-004`), atomic concurrency capping (`300+500 → 500`), volunteer matching with hazardous task self-assignment blocks, and duplicate similarity scoring.
 - **Cloudflare Workers Native:** Zero `nodejs_compat`, zero `firebase-admin` / gRPC in the Worker bundle (`160.93 KiB` gzipped), Web Crypto `RS256` JWKS JWT verification, and pure Web Fetch Cloud Firestore REST v1 adapter.
-- **Offline PWA & Bilingual UI:** Full English and Hindi (`हिं`) support, IndexedDB 7-state outbox queue, `<canvas>` EXIF GPS-stripped photo attachments, and sign-out private data purge.
+- **Offline PWA and bilingual public UI.** English and Hindi preferences persist locally. The PWA caches the public application shell and resource catalog. Operational translation and private storage verification are tracked in the release report.
 
 ## Quick Start
 
 ```bash
-npm install
+npm ci
 npm run dev              # Local preview with thin Express adapter (http://localhost:3000)
 npm run preview:worker   # Local Cloudflare workerd runtime (http://localhost:8787)
 npm run lint             # TypeScript check (tsc --noEmit)
 npm run lint:rules       # Firebase security rules ESLint check
-npm run test:all         # 14 domain unit tests + 12 Worker API/JWT tests
+npm run test:all         # Domain and Worker API tests
 npm run cf:check         # Vite build + Wrangler dry-run (no production deploy)
 ```
 
 ## Documentation
 
+- [P3 release status and acceptance matrix](./docs/P3_FINAL_PRODUCTION_RELEASE_REPORT.md)
 - [`docs/CLOUDFLARE_DEPLOYMENT.md`](./docs/CLOUDFLARE_DEPLOYMENT.md) — Deployment steps, secrets, plan limits, rollback & smoke checks
 - [`docs/P1_5_CLOUDFLARE_MIGRATION_REPORT.md`](./docs/P1_5_CLOUDFLARE_MIGRATION_REPORT.md) — Migration matrix, measured `workerd` CPU metrics & P2 handoff
 - [`docs/P1_FINAL_IMPLEMENTATION_REPORT.md`](./docs/P1_FINAL_IMPLEMENTATION_REPORT.md) — P1 feature & guardrail summary

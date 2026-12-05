@@ -2,6 +2,8 @@
 
 ## Runtime Topology
 
+The public Worker serves the Crisis Field SPA and the public API. The committed production configuration disables Firebase access. When Firebase access is explicitly enabled, the browser uses Google Auth and ReliefGrid's named Firestore database. Firestore operational rules require a separately provisioned institutional approval marker, a clear emergency-suspension flag and the operation-specific conditions. Account access and operational activation are independent.
+
 ```text
 Browser / Offline PWA (React 19 + Vite 8 + Tailwind v4 + IndexedDB + sw.js v2)
   ├── Static SPA Assets (dist/)  ──► Served free by Cloudflare Workers Static Assets
@@ -19,10 +21,11 @@ Browser / Offline PWA (React 19 + Vite 8 + Tailwind v4 + IndexedDB + sw.js v2)
 |---|---|
 | `wrangler.jsonc` | Cloudflare Workers with Static Assets configuration (`production` & `staging`) |
 | `public/_headers` | Edge security headers (CSP, HSTS, COOP, Permissions-Policy) and PWA cache rules |
-| `public/sw.js` | Offline-first service worker (`v2`); explicitly bypasses auth & maintenance APIs |
+| `public/sw.js` | Offline shell and public catalog. Health, authentication helpers and private APIs use the network. |
 | `src/worker/index.ts` | Cloudflare Worker entrypoint (`fetch` + dormant idempotent `scheduled` handler) |
 | `src/worker/api.ts` | Pure Web Standard Fetch API router shared by Worker and local `server.ts` |
 | `src/worker/firebaseAuth.ts` | Web Crypto `RS256` Firebase JWT verifier against Google JWKS |
+| `src/worker/firebaseAuthHelper.ts` | Optional same-origin proxy for the Firebase sign-in helper routes |
 | `src/worker/firestoreRest.ts` | Pure Fetch Firestore REST v1 client + PKCS#8 service-account OAuth2 minter |
 | `src/worker/security.ts` | Request IDs, `cf-connecting-ip`, non-wildcard CORS, bounded JSON parser, rate limiter |
 | `src/domain/*` | Pure TypeScript domain engines (`ALG-001..006`), FSMs, Zod schemas, analytics, exports |
