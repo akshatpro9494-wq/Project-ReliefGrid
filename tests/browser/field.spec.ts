@@ -1,7 +1,10 @@
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const simulation = process.env.RELIEFGRID_BROWSER_SIMULATION === '1';
+const captureDir = process.env.RELIEFGRID_CAPTURE_DIR;
 
 test.describe('Crisis Field production', () => {
   test.skip(simulation, 'Production verification uses the Worker build.');
@@ -84,6 +87,33 @@ test.describe('Crisis Field production', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Every resource.');
   });
+});
+
+test('capture representative Crisis Field workspaces', async ({ page }) => {
+  test.skip(!captureDir, 'Screenshots are collected in CI.');
+  test.setTimeout(90_000);
+  const folder = join(captureDir!, simulation ? 'exercise' : 'production');
+  await mkdir(folder, { recursive: true });
+  const routes = simulation
+    ? [['ngo', 'Organization workspace'], ['ngo/inventory', 'Organization workspace'], ['ngo/consignments', 'Consignment timeline'], ['admin/allocations', 'Relief operations'], ['volunteer', 'Volunteer assignments'], ['map', 'Relief centres and areas']]
+    : [['', 'Every resource.'], ['citizen', 'Relief assistance'], ['supplier', 'Supply contributions'], ['volunteer', 'Volunteer assignments'], ['ngo', 'Organization registration'], ['map', 'Relief centres and areas'], ['admin', 'Operations']];
+  for (const mode of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const [route, heading] of routes) {
+      await page.goto('/' + route + (simulation ? '?sim=1' : ''));
+      if (simulation) await expect(page.getByText('FICTIONAL DATA ONLY')).toBeVisible();
+      await expect(page.getByRole('heading', { name: heading, exact: simulation })).toBeVisible();
+      await page.screenshot({ path: join(folder, (route.replace('/', '-') || 'home') + '-' + mode + '.png'), animations: 'disabled' });
+    }
+  }
+  if (!simulation) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.screenshot({ path: join(folder, 'mobile-navigation.png'), animations: 'disabled' });
+  }
 });
 
 test.describe('Local exercise workflows', () => {

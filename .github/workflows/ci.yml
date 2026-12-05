@@ -57,11 +57,14 @@ jobs:
 
       - name: Production browser checks in workerd
         run: npm run test:browser
+        env:
+          RELIEFGRID_CAPTURE_DIR: .wrangler/evidence/screenshots
 
       - name: Local simulation workflow checks
         run: npm run test:browser
         env:
           RELIEFGRID_BROWSER_SIMULATION: '1'
+          RELIEFGRID_CAPTURE_DIR: .wrangler/evidence/screenshots
 
       - name: Setup Java for Firestore emulator
         uses: actions/setup-java@v4
@@ -71,6 +74,31 @@ jobs:
 
       - name: Firestore authorization and activation rules
         run: npx --yes --package firebase-tools@15.38.1 firebase emulators:exec --only firestore --project demo-reliefgrid 'npm run test:rules'
+
+      - name: Measure homepage on the mobile Lighthouse profile
+        run: |
+          mkdir -p .wrangler/evidence
+          node node_modules/wrangler/bin/wrangler.js dev --local --ip 127.0.0.1 --port 8795 > .wrangler/lighthouse-worker.log 2>&1 &
+          worker_pid=$!
+          trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 25); do
+            if curl -fsS http://127.0.0.1:8795/api/health > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8795/api/health > /dev/null
+          export CHROME_PATH=$(node -p 'require("playwright").chromium.executablePath()')
+          npx --yes --package lighthouse@13.7.0 lighthouse http://127.0.0.1:8795/ \
+            --only-categories=performance,accessibility --output=json --output-path=.wrangler/evidence/lighthouse.json \
+            --chrome-flags='--headless --no-sandbox --disable-dev-shm-usage' --quiet
+          node -e 'const r=require("./.wrangler/evidence/lighthouse.json"); console.log(JSON.stringify({ performance: r.categories.performance.score, accessibility: r.categories.accessibility.score, lcpMs: r.audits["largest-contentful-paint"].numericValue, cls: r.audits["cumulative-layout-shift"].numericValue, totalBlockingMs: r.audits["total-blocking-time"].numericValue }))'
+
+      - name: Upload browser and performance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reliefgrid-browser-evidence
+          path: .wrangler/evidence/
+          include-hidden-files: true
 
   # Production delivery uses Cloudflare Workers Builds after release approval.
   # To enable later after owner authorization, configure GitHub repository secrets
