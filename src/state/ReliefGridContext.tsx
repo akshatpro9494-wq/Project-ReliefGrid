@@ -150,6 +150,7 @@ interface ReliefGridContextValue {
   authUser: User | null;
   profile: PersistedUserProfile | null;
   authLoading: boolean;
+  personalWorkspaceLoading: boolean;
   incidentCoordinator: boolean;
   handleSignIn: () => Promise<void>;
   handleSignOut: () => Promise<void>;
@@ -279,7 +280,10 @@ interface ReliefGridContextValue {
     reason: string
   ) => void;
   resolveDiscrepancy: (consignmentId: string, note: string) => void;
-  updateOperationalSettings: (next: Omit<OperationalSettings, 'updatedAt'>, reason: string) => Promise<void>;
+  updateOperationalSettings: (
+    changes: Partial<Omit<OperationalSettings, 'settingsId' | 'updatedAt' | 'updatedByUid'>>,
+    reason: string,
+  ) => Promise<void>;
   markNotificationRead: (notificationId: string) => void;
   activeVolunteerUid: string;
 }
@@ -300,6 +304,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
   const currentUid = useRef<string | undefined>(undefined);
   const [profile, setProfile] = useState<PersistedUserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [personalWorkspaceLoading, setPersonalWorkspaceLoading] = useState(false);
   const [accountAttempt, setAccountAttempt] = useState(0);
   const [coordinatorKey, setCoordinatorKey] = useState<string | null>(null);
   const incidentId = liveData.incident?.incidentId;
@@ -451,6 +456,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
         const isCurrent = () => current && change === authChange;
         currentUid.current = user?.uid;
         setAuthUser(user);
+        setPersonalWorkspaceLoading(Boolean(user));
         setProfile(null);
         setCoordinatorKey(null);
         setOutbox([]);
@@ -470,13 +476,18 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
           setAuthLoading(false);
           if (profile.status === 'active') {
             void firestore.loadOperationalSettings().then((settings) => firestore.loadPersonalWorkspace(user.uid, settings.volunteerRegistration))
+              .then((data) => { if (isCurrent()) setLiveData((prev) => ({ ...prev, ...data })); })
+              .catch(() => undefined).finally(() => { if (isCurrent()) setPersonalWorkspaceLoading(false); });
+            void firestore.loadOrganizationWorkspace(user.uid)
               .then((data) => { if (isCurrent()) setLiveData((prev) => ({ ...prev, ...data })); }).catch(() => undefined);
-            const orgs = profile.isPlatformAdmin ? firestore.loadGovernanceWorkspace() : firestore.loadOrganizationWorkspace(user.uid);
-            void orgs
-              .then((data) => { if (isCurrent()) setLiveData((prev) => ({ ...prev, ...data })); }).catch(() => undefined);
-          }
+            if (profile.isPlatformAdmin) {
+              void firestore.loadGovernanceWorkspace()
+                .then((data) => { if (isCurrent()) setLiveData((prev) => ({ ...prev, ...data })); }).catch(() => undefined);
+            }
+          } else setPersonalWorkspaceLoading(false);
         } catch {
           // Protected workspaces stay unavailable until the account's authorization is known.
+          if (isCurrent()) setPersonalWorkspaceLoading(false);
         } finally {
           if (isCurrent()) setAuthLoading(false);
         }
@@ -989,8 +1000,11 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
       if (!uid || !profile?.isPlatformAdmin) return;
       try {
         await (await import('../services/firestoreOps')).setOrganizationStatusLive(orgId, status);
-        if (currentUid.current === uid) setLiveData((prev) => ({ ...prev, organizations: prev.organizations.map((org) =>
-          org.orgId === orgId ? { ...org, verificationStatus: status } : org) }));
+        if (currentUid.current === uid) {
+          setLiveData((prev) => ({ ...prev, governanceOrganizations: prev.governanceOrganizations?.map((org) =>
+            org.orgId === orgId ? { ...org, verificationStatus: status } : org) }));
+          notify(lang === 'hi' ? 'संगठन की स्थिति सहेजी गई।' : 'Organization status saved.', 'emerald');
+        }
       } catch { notify(lang === 'hi' ? 'संगठन की स्थिति नहीं बदली।' : 'The organization status could not be updated.', 'red'); }
       return;
     }
@@ -1920,11 +1934,18 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
     next,
     reason
   ) => {
+    if (!reason.trim()) {
+      notify(lang === 'hi' ? 'बदलाव का कारण लिखें।' : 'Enter an audit reason for the change.', 'amber');
+      return;
+    }
     if (mode === 'live') {
+      const uid = currentUid.current;
+      if (!uid || !profile?.isPlatformAdmin) return;
       try {
         const firestore = await import('../services/firestoreOps');
-        await firestore.saveOperationalSettingsLive(next, reason);
+        await firestore.saveOperationalSettingsLive(next, reason.trim());
         const [settings, governance] = await Promise.all([firestore.loadOperationalSettings(), firestore.loadGovernanceWorkspace()]);
+        if (currentUid.current !== uid) return;
         setLiveData((prev) => ({ ...prev, ...governance, settings }));
         notify(lang === 'hi' ? 'संचालन सेटिंग सेव हो गईं।' : 'Operational settings and audit record saved.', 'emerald');
       } catch { notify(lang === 'hi' ? 'संचालन सेटिंग सेव नहीं हुईं।' : 'The operational settings could not be saved.', 'red'); }
@@ -1932,7 +1953,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
     }
     setSimData((prev) => ({
       ...prev,
-      settings: { ...next, updatedAt: new Date().toISOString() },
+      settings: { ...prev.settings, ...next, updatedAt: new Date().toISOString() },
       auditLogs: appendAudit(prev, {
         actorUid: 'sim_admin_1',
         actorRole: 'platform_admin',
@@ -1988,6 +2009,7 @@ export function ReliefGridProvider({ children }: { children: ReactNode }) {
         authUser,
         profile,
         authLoading,
+        personalWorkspaceLoading,
         incidentCoordinator,
         handleSignIn,
         handleSignOut,

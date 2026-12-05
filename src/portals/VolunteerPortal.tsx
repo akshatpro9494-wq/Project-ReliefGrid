@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Award, Ban, CheckCircle2, ShieldAlert, Users } from 'lucide-react';
 import { evaluateVolunteerEligibility } from '../domain/volunteers';
 import { formatDateTime, t } from '../i18n/translations';
@@ -14,6 +14,7 @@ export function VolunteerPortal() {
     authUser,
     handleSignIn,
     profile,
+    personalWorkspaceLoading,
     saveVolunteerProfile,
     assignVolunteerTask,
     updateTaskAssignmentStatus,
@@ -51,9 +52,14 @@ export function VolunteerPortal() {
   const [profileSaving, setProfileSaving] = useState(false);
   const [assignmentSaving, setAssignmentSaving] = useState(false);
   const [hours, setHours] = useState<Record<string, string>>({});
+  const draftDirty = useRef(false);
+  const draftOwner = useRef(currentProfile.uid);
   const hi = lang === 'hi';
 
   useEffect(() => {
+    if (draftOwner.current === currentProfile.uid && draftDirty.current) return;
+    draftOwner.current = currentProfile.uid;
+    draftDirty.current = false;
     setDisplayName(currentProfile.displayName);
     setAgeBracket(currentProfile.ageBracket);
     setSkillsText(currentProfile.skills.join(', '));
@@ -102,6 +108,7 @@ export function VolunteerPortal() {
       maxConcurrentTasks: Math.max(1, Math.min(5, Number(maxTasks) || 2)),
       availabilityText: availability.trim(),
     });
+      draftDirty.current = false;
     } catch {
       notify(hi ? 'प्रोफ़ाइल सेव नहीं हुई।' : 'The volunteer profile could not be saved.', 'red');
     } finally {
@@ -152,99 +159,101 @@ export function VolunteerPortal() {
             />}
           </div>
 
-          <form onSubmit={handleSaveProfile} className="space-y-3 text-xs">
-            <div>
-              <label htmlFor="vol-name" className="block text-[var(--field-muted)] mb-1">
-                Display name
-              </label>
-              <input
-                id="vol-name"
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-sm text-[var(--field-ink)]"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
+          <form onSubmit={handleSaveProfile} onChange={() => { draftDirty.current = true; }} className="text-xs">
+            <fieldset disabled={mode === 'live' && (!profile || personalWorkspaceLoading)} className="space-y-3">
               <div>
-                <label htmlFor="vol-age" className="block text-[var(--field-muted)] mb-1">
-                  Age bracket
-                </label>
-                <select
-                  id="vol-age"
-                  value={ageBracket}
-                  onChange={(e) => setAgeBracket(e.target.value as '18_plus' | 'under_18')}
-                  className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-2.5 py-2 text-xs text-[var(--field-ink)]"
-                >
-                  <option value="18_plus">18+ Adult</option>
-                  <option value="under_18">Under 18 (Field Restricted)</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="vol-max" className="block text-[var(--field-muted)] mb-1">
-                  Max concurrent tasks
+                <label htmlFor="vol-name" className="block text-[var(--field-muted)] mb-1">
+                  Display name
                 </label>
                 <input
-                  id="vol-max"
-                  type="number"
-                  min={1}
-                  max={5}
-                  value={maxTasks}
-                  onChange={(e) => setMaxTasks(e.target.value)}
-                  className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-2.5 py-2 text-xs font-mono text-[var(--field-ink)]"
+                  id="vol-name"
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-sm text-[var(--field-ink)]"
                 />
               </div>
-            </div>
 
-            <div>
-              <label htmlFor="vol-skills" className="block text-[var(--field-muted)] mb-1">
-                Skills (comma-separated)
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label htmlFor="vol-age" className="block text-[var(--field-muted)] mb-1">
+                    Age bracket
+                  </label>
+                  <select
+                    id="vol-age"
+                    value={ageBracket}
+                    onChange={(e) => setAgeBracket(e.target.value as '18_plus' | 'under_18')}
+                    className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-2.5 py-2 text-xs text-[var(--field-ink)]"
+                  >
+                    <option value="18_plus">18+ Adult</option>
+                    <option value="under_18">Under 18 (Field Restricted)</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="vol-max" className="block text-[var(--field-muted)] mb-1">
+                    Max concurrent tasks
+                  </label>
+                  <input
+                    id="vol-max"
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={maxTasks}
+                    onChange={(e) => setMaxTasks(e.target.value)}
+                    className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-2.5 py-2 text-xs font-mono text-[var(--field-ink)]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="vol-skills" className="block text-[var(--field-muted)] mb-1">
+                  Skills (comma-separated)
+                </label>
+                <input
+                  id="vol-skills"
+                  type="text"
+                  value={skillsText}
+                  onChange={(e) => setSkillsText(e.target.value)}
+                  className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-xs text-[var(--field-ink)]"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="vol-langs" className="block text-[var(--field-muted)] mb-1">
+                  Languages
+                </label>
+                <input
+                  id="vol-langs"
+                  type="text"
+                  value={languagesText}
+                  onChange={(e) => setLanguagesText(e.target.value)}
+                  className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-xs text-[var(--field-ink)]"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="vol-dist" className="block text-[var(--field-muted)] mb-1">
+                  Preferred districts
+                </label>
+                <input
+                  id="vol-dist"
+                  type="text"
+                  value={districtsText}
+                  onChange={(e) => setDistrictsText(e.target.value)}
+                  className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-xs text-[var(--field-ink)]"
+                />
+              </div>
+
+              <button
+                type="submit" disabled={profileSaving || (mode === 'live' && (!authUser || !dataset.settings.volunteerRegistration || dataset.settings.emergencySuspension))}
+                className="w-full px-4 py-2 rounded-md bg-[var(--field-active)] border border-[var(--field-border)] text-xs font-semibold text-[var(--field-ink)] hover:bg-[var(--field-inset)] cursor-pointer"
+              >
+                Save Profile & Safety Policy
+              </button>
+              <label className="block">{hi ? 'उपलब्धता' : 'Availability'}
+                <input className="field-input" maxLength={160} value={availability} onChange={(event) => setAvailability(event.target.value)} />
               </label>
-              <input
-                id="vol-skills"
-                type="text"
-                value={skillsText}
-                onChange={(e) => setSkillsText(e.target.value)}
-                className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-xs text-[var(--field-ink)]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="vol-langs" className="block text-[var(--field-muted)] mb-1">
-                Languages
-              </label>
-              <input
-                id="vol-langs"
-                type="text"
-                value={languagesText}
-                onChange={(e) => setLanguagesText(e.target.value)}
-                className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-xs text-[var(--field-ink)]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="vol-dist" className="block text-[var(--field-muted)] mb-1">
-                Preferred districts
-              </label>
-              <input
-                id="vol-dist"
-                type="text"
-                value={districtsText}
-                onChange={(e) => setDistrictsText(e.target.value)}
-                className="w-full bg-[var(--field-bg)] border border-[var(--field-border)] rounded-md px-3 py-2 text-xs text-[var(--field-ink)]"
-              />
-            </div>
-
-            <button
-              type="submit" disabled={profileSaving || (mode === 'live' && (!authUser || !dataset.settings.volunteerRegistration || dataset.settings.emergencySuspension))}
-              className="w-full px-4 py-2 rounded-md bg-[var(--field-active)] border border-[var(--field-border)] text-xs font-semibold text-[var(--field-ink)] hover:bg-[var(--field-inset)] cursor-pointer"
-            >
-              Save Profile & Safety Policy
-            </button>
-            <label className="block">{hi ? 'उपलब्धता' : 'Availability'}
-              <input className="field-input" maxLength={160} value={availability} onChange={(event) => setAvailability(event.target.value)} />
-            </label>
+            </fieldset>
           </form>
 
           {currentProfile.verifiedQualifications.length > 0 && (
@@ -342,7 +351,10 @@ export function VolunteerPortal() {
                         {(evaluation.scoreBreakdown.workloadHeadroom * 100).toFixed(0)}
                       </span>
                       {alreadyMine ? (
-                        <StatusText label="Assigned to you" tone="emerald" icon="check" />
+                        <StatusText label={mode === 'live' && myAssignments.some((item) =>
+                          item.taskId === task.taskId && item.status === 'proposed')
+                          ? hi ? 'आवेदन भेज दिया गया' : 'Application submitted'
+                          : hi ? 'आपका असाइनमेंट' : 'Assigned to you'} tone="emerald" icon="check" />
                       ) : (
                         <button
                           type="button"
@@ -350,7 +362,8 @@ export function VolunteerPortal() {
                           onClick={() => setConfirmTaskId(task.taskId)}
                           className="px-3 py-1.5 rounded-md bg-[#F4B942] text-[#101C28] text-xs font-semibold hover:brightness-105 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                         >
-                          {task.isHazardousOrSpecialized ? 'Self-Assign Blocked' : 'Self-Assign Task'}
+                          {task.isHazardousOrSpecialized ? 'Self-Assign Blocked'
+                            : mode === 'live' ? hi ? 'कार्य के लिए आवेदन करें' : 'Apply for task' : 'Self-Assign Task'}
                         </button>
                       )}
                     </div>

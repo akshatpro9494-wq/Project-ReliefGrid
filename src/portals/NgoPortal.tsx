@@ -864,14 +864,14 @@ export function NgoPortal() {
 
           <div className="lg:col-span-7 space-y-2.5">
             {dataset.orgApplications.map((application) => (
-              <div key={application.appId} className="field-empty">
+              <div key={`application-${application.appId}`} className="field-empty">
                 <strong>{application.orgName}</strong>
                 <StatusText label={application.status.replace(/_/g, ' ')} tone={application.status === 'approved' ? 'emerald' : 'amber'} />
               </div>
             ))}
             {dataset.organizations.map((o) => (
               <div
-                key={o.orgId}
+                key={`organization-${o.orgId}`}
                 className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-4 flex flex-wrap items-center justify-between gap-2 text-xs"
               >
                 <div>

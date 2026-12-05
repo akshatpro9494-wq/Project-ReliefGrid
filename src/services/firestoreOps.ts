@@ -162,32 +162,37 @@ export async function updateUserLanguage(uid: string, lang: Language): Promise<v
   }
 }
 
+function parseStoredOperationalSettings(data: Record<string, unknown> | undefined): OperationalSettings {
+  if (!data) return DEFAULT_LIVE_SETTINGS;
+  return {
+    settingsId: 'global',
+    publicIncidentInfo: data.publicIncidentInfo === true,
+    citizenRequests: data.citizenRequests === true,
+    orgOnboarding: data.orgOnboarding === true,
+    volunteerRegistration: data.volunteerRegistration === true,
+    liveCommitments: data.liveCommitments === true,
+    allocationApprovals: data.allocationApprovals === true,
+    dispatchManagement: data.dispatchManagement === true,
+    distributionRecording: data.distributionRecording === true,
+    optionalAiEnabled: data.optionalAiEnabled === true,
+    emergencySuspension: data.emergencySuspension === true,
+    suspensionBanner: typeof data.suspensionBanner === 'string' ? data.suspensionBanner : '',
+    updatedByUid: typeof data.updatedByUid === 'string' ? data.updatedByUid : DEFAULT_LIVE_SETTINGS.updatedByUid,
+    updatedAt: tsToIso(data.updatedAt),
+  };
+}
+
 export async function loadOperationalSettings(): Promise<OperationalSettings> {
-  const path = 'operationalSettings/global';
   try {
     const [snap, approval] = await Promise.all([
       getDocFromServer(doc(db, 'operationalSettings', 'global')),
       getDocFromServer(doc(db, 'releaseControls', 'operations')),
     ]);
-    if (!snap.exists()) return DEFAULT_LIVE_SETTINGS;
     const d = snap.data();
-    const active = approval.data()?.institutionalApproval === true && d.emergencySuspension === false;
-    return {
-      settingsId: 'global',
-      publicIncidentInfo: active && d.publicIncidentInfo === true,
-      citizenRequests: active && d.citizenRequests === true,
-      orgOnboarding: active && d.orgOnboarding === true,
-      volunteerRegistration: active && d.volunteerRegistration === true,
-      liveCommitments: active && d.liveCommitments === true,
-      allocationApprovals: active && d.allocationApprovals === true,
-      dispatchManagement: active && d.dispatchManagement === true,
-      distributionRecording: active && d.distributionRecording === true,
-      optionalAiEnabled: active && d.optionalAiEnabled === true,
-      emergencySuspension: Boolean(d.emergencySuspension),
-      suspensionBanner: typeof d.suspensionBanner === 'string' ? d.suspensionBanner : '',
-      updatedByUid: String(d.updatedByUid ?? 'admin'),
-      updatedAt: tsToIso(d.updatedAt),
-    };
+    const settings = parseStoredOperationalSettings(d);
+    if (approval.data()?.institutionalApproval === true && d?.emergencySuspension === false) return settings;
+    return { ...DEFAULT_LIVE_SETTINGS, emergencySuspension: settings.emergencySuspension,
+      suspensionBanner: settings.suspensionBanner, updatedByUid: settings.updatedByUid, updatedAt: settings.updatedAt };
   } catch {
     // Graceful fallback if uninitialized or offline
     return DEFAULT_LIVE_SETTINGS;
@@ -195,7 +200,7 @@ export async function loadOperationalSettings(): Promise<OperationalSettings> {
 }
 
 export async function saveOperationalSettingsLive(
-  settings: Omit<OperationalSettings, 'updatedAt'>,
+  changes: Partial<Omit<OperationalSettings, 'settingsId' | 'updatedAt' | 'updatedByUid'>>,
   reason: string
 ): Promise<void> {
   const uid = auth.currentUser?.uid;
@@ -203,7 +208,9 @@ export async function saveOperationalSettingsLive(
   const path = 'operationalSettings/global';
   try {
     await runTransaction(db, async (tx) => {
-      tx.set(doc(db, 'operationalSettings', 'global'), {
+      const settingsRef = doc(db, 'operationalSettings', 'global');
+      const settings = { ...parseStoredOperationalSettings((await tx.get(settingsRef)).data()), ...changes };
+      tx.set(settingsRef, {
         ...settings,
         settingsId: 'global',
         suspensionBanner: settings.suspensionBanner.slice(0, 280),
@@ -340,12 +347,14 @@ export async function loadGovernanceWorkspace() {
       ...record.data(), createdAt: tsToIso(record.data().createdAt), updatedAt: tsToIso(record.data().updatedAt),
     } as T));
   };
-  const [orgApplications, organizations, auditLogs] = await Promise.all([
+  const [orgApplications, organizations, auditLogs, settings] = await Promise.all([
     readAll<OrganizationApplication>('organizationApplications'),
     readAll<Organization>('organizations'),
     readAll<AuditLogEntry>('auditLogs'),
+    getDocFromServer(doc(db, 'operationalSettings', 'global')),
   ]);
-  return { orgApplications, organizations, auditLogs };
+  return { governanceApplications: orgApplications, governanceOrganizations: organizations, auditLogs,
+    configuredSettings: parseStoredOperationalSettings(settings.data()) };
 }
 
 export async function reviewOrganizationLive(appId: string, decision: 'approved' | 'rejected', notes: string) {
@@ -376,6 +385,35 @@ export async function reviewOrganizationLive(appId: string, decision: 'approved'
 
 export async function setOrganizationStatusLive(orgId: string, verificationStatus: 'verified' | 'suspended' | 'revoked') {
   await updateDoc(doc(db, 'organizations', orgId), { verificationStatus, updatedAt: serverTimestamp() });
+}
+
+export type OrganizationMemberRole = 'org_admin' | 'org_staff' | 'warehouse_manager' | 'dispatcher';
+
+export async function loadOrganizationMembers(orgId: string) {
+  return readScoped<{ memberId: string; uid: string; role: OrganizationMemberRole; status: 'active' | 'invited' | 'revoked' }>(
+    'organizationMembers', 'orgId', orgId,
+  );
+}
+
+export async function saveOrganizationMember(orgId: string, uid: string, role: OrganizationMemberRole, status: 'active' | 'revoked') {
+  const actorUid = auth.currentUser?.uid;
+  const memberId = orgId + '_' + uid;
+  if (!actorUid || actorUid === uid || !/^[a-zA-Z0-9_-]{1,128}$/.test(memberId)) throw new Error('Enter an eligible account ID.');
+  await runTransaction(db, async (tx) => {
+    const orgRef = doc(db, 'organizations', orgId);
+    const ref = doc(db, 'organizationMembers', memberId);
+    const [org, user, current] = await Promise.all([
+      tx.get(orgRef), tx.get(doc(db, 'users', uid)), tx.get(ref),
+    ]);
+    if (!org.exists() || (status === 'active' && (org.data().verificationStatus !== 'verified' || user.data()?.status !== 'active'))) {
+      throw new Error('Membership requires a verified organization and an active account.');
+    }
+    if (current.exists()) tx.update(ref, { role, status, updatedAt: serverTimestamp() });
+    else if (status === 'active') {
+      tx.set(ref, { memberId, orgId, uid, role, status, invitedByUid: actorUid,
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    } else throw new Error('Membership not found.');
+  });
 }
 
 export async function submitAssistanceRequestLive(

@@ -19,6 +19,7 @@ import type { AccessibilityStatus, IncidentStatus, OperationalSettings } from '.
 import { formatDateTime, formatNumber } from '../i18n/translations';
 import { useReliefGrid } from '../state/ReliefGridContext';
 import { StatusText } from '../components/StatusText';
+import { OrganizationMembers } from '../components/OrganizationMembers';
 
 type RoleSurface = 'coordinator' | 'platform_admin';
 type CoordTab = 'incident' | 'requirements' | 'solver' | 'concurrency' | 'duplicates' | 'benchmark';
@@ -102,6 +103,9 @@ export function AdminCoordinatorPortal() {
 
   // Admin flags reason
   const [flagReason, setFlagReason] = useState('');
+  const [savingFlags, setSavingFlags] = useState(false);
+  const [reviewingApplication, setReviewingApplication] = useState<string | null>(null);
+  const [expandedMembership, setExpandedMembership] = useState<string | null>(null);
   const [auditFilter, setAuditFilter] = useState('');
 
   const runSolver = async () => {
@@ -232,6 +236,18 @@ export function AdminCoordinatorPortal() {
   ];
 
   const hi = lang === 'hi';
+  const configuredSettings = dataset.configuredSettings ?? dataset.settings;
+  const governanceApplications = mode === 'simulation' ? dataset.orgApplications : dataset.governanceApplications ?? [];
+  const governanceOrganizations = mode === 'simulation' ? dataset.organizations : dataset.governanceOrganizations ?? [];
+  const saveFlags = async (changes: Parameters<typeof updateOperationalSettings>[0]) => {
+    if (savingFlags) return;
+    setSavingFlags(true);
+    try {
+      await updateOperationalSettings(changes, flagReason);
+    } finally {
+      setSavingFlags(false);
+    }
+  };
   const activeSurface = mode === 'simulation' || (profile?.isPlatformAdmin && incidentCoordinator)
     ? surface : profile?.isPlatformAdmin ? 'platform_admin' : 'coordinator';
   const openDiscrepancies = dataset.consignments.filter(
@@ -992,11 +1008,11 @@ export function AdminCoordinatorPortal() {
             {(
               [
                 ['flags', 'Operational Feature Flags (9)'],
-                ['orgs', `Org Verification (${dataset.orgApplications.length})`],
+                ['orgs', `Org Verification (${governanceApplications.length})`],
                 ['health', 'Worker & Firebase Health'],
                 ['audit', `Audit Logs (${dataset.auditLogs.length})`],
               ] as Array<[AdminTab, string]>
-            ).filter(([id]) => mode === 'simulation' || id !== 'health').map(([id, label]) => (
+            ).map(([id, label]) => (
               <button
                 key={id}
                 role="tab"
@@ -1028,16 +1044,15 @@ export function AdminCoordinatorPortal() {
                 </div>
                 <button
                   type="button"
+                  disabled={savingFlags}
                   onClick={() =>
-                    void updateOperationalSettings(
+                    void saveFlags(
                       {
-                        ...dataset.settings,
-                        emergencySuspension: !dataset.settings.emergencySuspension,
-                        suspensionBanner: !dataset.settings.emergencySuspension
+                        emergencySuspension: !configuredSettings.emergencySuspension,
+                        suspensionBanner: !configuredSettings.emergencySuspension
                           ? 'EMERGENCY SUSPENSION ACTIVE — Operational mutations paused pending coordinator review.'
                           : '',
-                      },
-                      flagReason
+                      }
                     )
                   }
                   className={`px-4 py-2 rounded-md text-xs font-semibold cursor-pointer ${
@@ -1063,23 +1078,24 @@ export function AdminCoordinatorPortal() {
 
                 <div className="divide-y divide-[#F2F5F7]/8">
                   {flagKeys.map(({ key, label, desc }) => {
-                    const enabled = Boolean(dataset.settings[key]);
+                    const enabled = Boolean(configuredSettings[key]);
                     return (
                       <div key={key} className="py-3 flex items-center justify-between gap-4">
                         <div>
                           <p className="font-medium text-[var(--field-ink)]">{label}</p>
                           <p className="text-[11px] text-[var(--field-muted)]">{desc}</p>
+                          {enabled && !dataset.settings[key] && (
+                            <p className="text-[11px] text-[var(--field-muted)]">{hi ? 'वर्तमान में बंद' : 'Currently inactive'}</p>
+                          )}
                         </div>
                         <button
                           type="button"
                           role="switch"
                           aria-checked={enabled}
                           aria-label={label}
+                          disabled={savingFlags}
                           onClick={() =>
-                            void updateOperationalSettings(
-                              { ...dataset.settings, [key]: !enabled },
-                              flagReason
-                            )
+                            void saveFlags({ [key]: !enabled })
                           }
                           className={`px-3 py-1 rounded text-[11px] font-semibold cursor-pointer ${
                             enabled
@@ -1099,12 +1115,12 @@ export function AdminCoordinatorPortal() {
 
           {adminTab === 'orgs' && (
             <div className="space-y-4">
-              {dataset.orgApplications.length > 0 && (
+              {governanceApplications.length > 0 && (
                 <div className="space-y-2">
                   <h3 className="font-display font-semibold text-sm text-[var(--field-ink)]">
                     Pending Onboarding Applications
                   </h3>
-                  {dataset.orgApplications.map((app) => (
+                  {governanceApplications.map((app) => (
                     <div
                       key={app.appId}
                       className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
@@ -1115,27 +1131,45 @@ export function AdminCoordinatorPortal() {
                           {app.orgType} · {app.registrationNumber} · status: {app.status}
                         </p>
                       </div>
-                      {mode === 'simulation' && app.status === 'submitted' && (
-                        <div className="flex gap-2">
+                      {(mode === 'simulation' || dataset.settings.orgOnboarding) && ['submitted', 'under_review'].includes(app.status) && (
+                        <form className="flex flex-wrap gap-2" onSubmit={async (event) => {
+                          event.preventDefault();
+                          if (reviewingApplication) return;
+                          const action = (event.nativeEvent as SubmitEvent).submitter;
+                          if (!(action instanceof HTMLButtonElement) || (action.value !== 'approved' && action.value !== 'rejected')) return;
+                          const notes = String(new FormData(event.currentTarget).get('notes') ?? '').trim();
+                          if (!notes) return;
+                          setReviewingApplication(app.appId);
+                          try {
+                            await reviewOrgApplication(app.appId, action.value, notes);
+                          } finally {
+                            setReviewingApplication(null);
+                          }
+                        }}>
+                          <input
+                            name="notes"
+                            required
+                            maxLength={400}
+                            aria-label={hi ? 'समीक्षा का कारण' : 'Review reason'}
+                            className="field-input"
+                          />
                           <button
-                            type="button"
-                            onClick={() =>
-                              reviewOrgApplication(app.appId, 'approved', 'Verified registration docs')
-                            }
+                            type="submit"
+                            value="approved"
+                            disabled={Boolean(reviewingApplication)}
                             className="px-3 py-1.5 rounded bg-[#32B88A] text-[#101C28] font-semibold cursor-pointer"
                           >
-                            Approve
+                            {hi ? 'स्वीकृत करें' : 'Approve'}
                           </button>
                           <button
-                            type="button"
-                            onClick={() =>
-                              reviewOrgApplication(app.appId, 'rejected', 'Incomplete registration')
-                            }
+                            type="submit"
+                            value="rejected"
+                            disabled={Boolean(reviewingApplication)}
                             className="px-3 py-1.5 rounded border border-[var(--field-danger)] text-[var(--field-danger)] cursor-pointer"
                           >
-                            Reject
+                            {hi ? 'अस्वीकृत करें' : 'Reject'}
                           </button>
-                        </div>
+                        </form>
                       )}
                     </div>
                   ))}
@@ -1144,9 +1178,9 @@ export function AdminCoordinatorPortal() {
 
               <div className="space-y-2">
                 <h3 className="font-display font-semibold text-sm text-[var(--field-ink)]">
-                  Registered Organizations ({dataset.organizations.length})
+                  Registered Organizations ({governanceOrganizations.length})
                 </h3>
-                {dataset.organizations.map((o) => (
+                {governanceOrganizations.map((o) => (
                   <div
                     key={o.orgId}
                     className="bg-[var(--field-surface)] border border-[var(--field-border)] rounded-md p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs"
@@ -1160,7 +1194,7 @@ export function AdminCoordinatorPortal() {
                         label={o.verificationStatus}
                         tone={o.verificationStatus === 'verified' ? 'emerald' : 'amber'}
                       />
-                      {mode === 'simulation' && (
+                      {(mode === 'simulation' || dataset.settings.orgOnboarding) && o.verificationStatus !== 'revoked' && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1174,7 +1208,14 @@ export function AdminCoordinatorPortal() {
                           {o.verificationStatus === 'verified' ? 'Suspend' : 'Restore'}
                         </button>
                       )}
+                      {mode === 'live' && (
+                        <button type="button" className="field-button" aria-expanded={expandedMembership === o.orgId}
+                          onClick={() => setExpandedMembership((previous) => previous === o.orgId ? null : o.orgId)}>
+                          {hi ? 'सदस्य' : 'Members'}
+                        </button>
+                      )}
                     </div>
+                    {mode === 'live' && expandedMembership === o.orgId && <OrganizationMembers organization={o} lang={lang} />}
                   </div>
                 ))}
               </div>
