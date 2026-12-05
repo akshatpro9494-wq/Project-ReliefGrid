@@ -1,8 +1,6 @@
-const CACHE_NAME = 'reliefgrid-shell-v3';
-const PUBLIC_API_CACHE = 'reliefgrid-public-v3';
+const CACHE_NAME = 'reliefgrid-shell-v4';
+const PUBLIC_API_CACHE = 'reliefgrid-public-v4';
 const SHELL_ASSETS = [
-  '/',
-  '/index.html',
   '/appearance.js',
   '/manifest.webmanifest',
   '/icon.svg',
@@ -25,24 +23,25 @@ const EXCLUDED_PATTERNS = [
   /firebasestorage\.googleapis\.com/,
 ];
 
+async function cacheShell() {
+  const cache = await caches.open(CACHE_NAME);
+  const shell = await fetch('/', { cache: 'reload' });
+  if (!shell.ok) throw new Error('ReliefGrid shell unavailable');
+  const html = await shell.clone().text();
+  const entryAssets = [...new Set(Array.from(html.matchAll(/(?:href|src)="(\/assets\/[^"\s]+\.(?:css|js))"/g), (match) => match[1]))];
+  await cache.addAll([...SHELL_ASSETS, ...entryAssets]);
+  await cache.put('/', shell);
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).catch(() => undefined)
-  );
-  self.skipWaiting();
+  event.waitUntil(cacheShell().then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((k) => k !== CACHE_NAME && k !== PUBLIC_API_CACHE)
-          .map((k) => caches.delete(k))
-      )
-    )
-  );
-  self.clients.claim();
+  event.waitUntil(caches.keys().then((keys) => Promise.all(
+    keys.filter((key) => /^reliefgrid-(shell|public)-v/.test(key) && key !== CACHE_NAME && key !== PUBLIC_API_CACHE)
+      .map((key) => caches.delete(key))
+  )).then(() => self.clients.claim()));
 });
 
 self.addEventListener('message', (event) => {
@@ -76,11 +75,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigation requests: NetworkFirst -> cached shell
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request).catch(() => caches.match('/index.html'))
-    );
+  // The canonical root shell is shared by SPA routes. API and cross-origin responses never use it.
+  if (request.mode === 'navigate' && new URL(url).origin === self.location.origin) {
+    event.respondWith(fetch(request).catch(async () => {
+      const shell = await caches.open(CACHE_NAME);
+      return await shell.match('/') ?? new Response('ReliefGrid is unavailable offline.', { status: 503 });
+    }));
     return;
   }
 
