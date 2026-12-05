@@ -1,0 +1,57 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "reliefgrid",
+  "main": "./src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "upload_source_maps": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": ["/api/*"]
+  },
+  // Pure Web Standard APIs (Fetch + Web Crypto); no nodejs_compat required.
+  // Public non-secret runtime bindings only. Set confidential secrets with `wrangler secret put <NAME>`.
+  "vars": {
+    "APP_ENV": "production",
+    "AI_PROVIDER": "none",
+    "FIREBASE_PROJECT_ID": "nimble-groove-w5v9p",
+    "FIRESTORE_DATABASE_ID": "ai-studio-ee8b156c-8810-4081-ab26-3116296b2532",
+    "FIREBASE_AUTH_DOMAIN": "nimble-groove-w5v9p.firebaseapp.com",
+    "FIREBASE_STORAGE_BUCKET": "nimble-groove-w5v9p.firebasestorage.app",
+    "FIREBASE_APP_ID": "1:125857110323:web:07ca518ea921a147f34646",
+    "MAX_SOLVER_ITEMS": "120",
+    "MAX_REQUEST_BODY_BYTES": "1048576",
+    "ALLOWED_ORIGINS": ""
+  },
+  // Optional scheduled trigger (dormant until live operational reservation TTL cleanup is authorized):
+  // "triggers": {
+  //   "crons": ["0 */6 * * *"]
+  // },
+  "dev": {
+    "port": 8787,
+    "local_protocol": "http"
+  },
+  "env": {
+    "staging": {
+      "name": "reliefgrid-staging",
+      "vars": {
+        "APP_ENV": "staging",
+        "AI_PROVIDER": "none",
+        "FIREBASE_PROJECT_ID": "nimble-groove-w5v9p",
+        "FIRESTORE_DATABASE_ID": "ai-studio-ee8b156c-8810-4081-ab26-3116296b2532",
+        "FIREBASE_AUTH_DOMAIN": "nimble-groove-w5v9p.firebaseapp.com",
+        "FIREBASE_STORAGE_BUCKET": "nimble-groove-w5v9p.firebasestorage.app",
+        "FIREBASE_APP_ID": "1:125857110323:web:07ca518ea921a147f34646",
+        "MAX_SOLVER_ITEMS": "120",
+        "MAX_REQUEST_BODY_BYTES": "1048576",
+        "ALLOWED_ORIGINS": ""
+      }
+    }
+  }
+}

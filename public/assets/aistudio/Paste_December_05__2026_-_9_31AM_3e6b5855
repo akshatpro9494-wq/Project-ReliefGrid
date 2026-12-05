@@ -1,0 +1,1347 @@
+# RELIEFGRID — P1: COMPLETE FULL-STACK IMPLEMENTATION
+
+## 1. Role and mission
+
+Act as an autonomous senior software engineering team consisting of:
+
+- Principal software architect.
+- Full-stack TypeScript engineer.
+- Firebase backend engineer.
+- Distributed systems engineer.
+- Operations research specialist.
+- Geospatial systems engineer.
+- Cybersecurity engineer.
+- Humanitarian logistics specialist.
+- QA and automation engineer.
+- DevOps engineer.
+
+Your mission is to build, integrate, test and deploy the complete ReliefGrid application.
+
+Product name: **ReliefGrid**
+
+Tagline: **Every resource. Where it's needed. When it's needed.**
+
+ReliefGrid is a humanitarian disaster-relief coordination platform connecting citizens, volunteers, NGOs, suppliers and authorized incident coordinators.
+
+This is the primary implementation phase, not a planning exercise.
+
+Do not produce only a development plan, prototype, visual mockup or partially functional dashboard.
+
+Implement the actual application.
+
+## 2. Authoritative specification
+
+Read the attached `RELIEFGRID_BLUEPRINT.md` generated during P0 in its entirety.
+
+Treat it as the authoritative engineering specification.
+
+Extract all:
+
+- Functional requirements.
+- Non-functional requirements.
+- Database schemas.
+- Security requirements.
+- Mathematical models.
+- Allocation algorithms.
+- API contracts.
+- State machines.
+- Acceptance criteria.
+- Requirements traceability identifiers.
+
+Create an internal implementation checklist mapping every requirement to its implementation and verification evidence.
+
+If the blueprint contains technical inconsistencies, resolve them using sound engineering principles and document the correction.
+
+Do not silently remove requirements.
+
+If the blueprint is unavailable, attempt to locate it in the attached files or authorized workspace. Do not invent its contents or claim compliance with an unread document.
+
+## 3. Project workflow
+
+The complete project consists of:
+
+- P0: Google Antigravity — Architecture and engineering blueprint.
+- P1: ChatGPT Work — Complete functional implementation.
+- P2: Google AI Studio — Flagship UI/UX refinement.
+
+You are executing P1.
+
+Every core functional requirement belongs to this phase.
+
+P2 must not be required to finish missing backend functionality, security rules, algorithms or operational workflows.
+
+## 4. Autonomous execution
+
+Use the available authorized capabilities, including:
+
+- Cloud computer and terminal.
+- Browser.
+- File creation and editing.
+- GitHub integration.
+- Firebase integration, where accessible.
+- Vercel integration.
+- Automated testing tools.
+- Official technical documentation.
+
+Execute the work directly rather than merely explaining commands.
+
+Use multiple internal work packages to manage the implementation, but keep them within P1.
+
+Maintain implementation progress and verification records.
+
+Resolve ordinary technical problems autonomously.
+
+Request owner intervention only when genuinely required for authentication, permissions, billing approval, sensitive credentials or external operational authorization.
+
+Continue implementing unrelated requirements when an external dependency is blocked.
+
+Never fabricate tool results, deployment status or successful integrations.
+
+## 5. Repository initialization
+
+Inspect GitHub for an existing ReliefGrid repository.
+
+If none exists, create one canonical repository named:
+
+`Project-ReliefGrid`
+
+Preserve a single source of truth throughout P1 and P2.
+
+Initialize a maintainable project structure separating:
+
+- Application pages.
+- UI components.
+- Feature modules.
+- Domain models.
+- Validation schemas.
+- Allocation algorithms.
+- Authentication.
+- Authorization.
+- Inventory management.
+- Geospatial utilities.
+- Offline synchronization.
+- API handlers.
+- Internationalization.
+- Firebase configuration.
+- Automated tests.
+- Documentation.
+
+Use meaningful Git commits throughout development.
+
+Do not commit secrets, credentials, private data or temporary build artifacts.
+
+Include the authoritative P0 blueprint in `docs/`.
+
+## 6. Technology stack
+
+Use the blueprint's approved architecture.
+
+Preferred technologies:
+
+- React.
+- TypeScript.
+- Vite.
+- Tailwind CSS.
+- Firebase Authentication.
+- Cloud Firestore.
+- Private Firebase Storage.
+- Vercel serverless functions.
+- MapLibre GL JS or a suitable lightweight GIS alternative.
+- IndexedDB.
+- Service workers.
+- Progressive Web App architecture.
+- Vitest.
+- Playwright.
+- Firebase Emulator Suite.
+- GitHub Actions.
+
+Use a currently supported, mutually compatible Node.js LTS version.
+
+Pin dependencies through a committed lockfile.
+
+Consult official documentation when compatibility is uncertain.
+
+Avoid unnecessary dependencies and vendor-specific architectural lock-in.
+
+## 7. Genuine Firebase integration
+
+Establish the backend infrastructure early.
+
+Use a dedicated, authorized Firebase project for ReliefGrid.
+
+Do not silently reuse the Firebase projects or databases belonging to ReLoop, NagarFix or AarogyaFlow.
+
+Configure:
+
+- Firebase Web application.
+- Google Sign-In.
+- Cloud Firestore.
+- Security rules.
+- Composite indexes.
+- Private object storage.
+- Emulator configuration.
+- Environment variables.
+- Authorized production domains.
+
+Prefer the default Firestore database when using Firebase Storage authorization rules that depend on Firestore document lookups.
+
+If a named database is necessary, implement and verify a compatible authorization architecture.
+
+Never weaken security to compensate for storage incompatibility.
+
+Do not enable paid billing without explicit owner authorization.
+
+Never fabricate Firebase project identifiers or credentials.
+
+If genuine cloud provisioning is unavailable, implement and verify the complete integration against isolated emulators and identify exactly what the owner must configure.
+
+Do not describe emulator success as verified live-cloud functionality.
+
+## 8. Authentication and authorization
+
+Implement genuine Firebase Google Authentication.
+
+Support:
+
+- Sign-in and sign-out.
+- Account selection.
+- Session restoration.
+- Protected routes.
+- Authentication error recovery.
+- Persistent user profiles.
+- Account settings.
+- Appropriate account deletion and retention procedures.
+
+Implement server-enforced authorization for:
+
+- Citizens.
+- Volunteers.
+- NGO members.
+- Suppliers.
+- Incident coordinators.
+- Platform administrators.
+
+Support organization and incident membership, scoped permissions and role revocation.
+
+Users must never be able to grant themselves privileged access.
+
+Use protected administrator provisioning.
+
+Enforce access restrictions in backend operations and Firestore rules, not merely through hidden interface elements.
+
+## 9. Citizen portal
+
+Implement the complete citizen experience.
+
+Features:
+
+- Public incident information.
+- Approved public relief-centre discovery.
+- Assistance request submission.
+- Resource-category selection.
+- Quantity and description fields.
+- GPS-based location entry.
+- Manual location entry.
+- Optional supporting photographs.
+- Request status tracking.
+- Notifications.
+- Request updates and withdrawal where appropriate.
+- English and Hindi support.
+
+Provide camera access using smartphone rear cameras and desktop webcams where supported.
+
+Minimize collection of personal information.
+
+Do not require Aadhaar numbers, biometric identification or unnecessary sensitive records.
+
+Clearly distinguish assistance requests from confirmed relief commitments.
+
+Display appropriate official emergency-service guidance.
+
+ReliefGrid must not represent itself as an emergency dispatch service.
+
+## 10. Volunteer portal
+
+Implement:
+
+- Volunteer registration.
+- Skills and qualifications.
+- Languages.
+- Availability scheduling.
+- Organization affiliation.
+- Verification status.
+- Appropriate assignment discovery.
+- Assignment acceptance.
+- Task progress.
+- Completion reporting.
+- Safety acknowledgements.
+- Activity history.
+
+Implement a deterministic volunteer-matching engine using task requirements, availability, authorized service areas, qualifications and workload.
+
+Prevent overlapping assignments.
+
+Require coordinator approval where appropriate.
+
+Restrict hazardous, medical and rescue-related tasks to suitably qualified and authorized personnel.
+
+Apply age-appropriate participation restrictions.
+
+Do not encourage untrained volunteers to enter dangerous areas.
+
+## 11. NGO portal
+
+Implement a complete operational workspace for participating humanitarian organizations.
+
+Features:
+
+- Organization applications.
+- Verification and approval.
+- Staff management.
+- Incident participation.
+- Humanitarian requirement assessment.
+- Relief-zone management.
+- Warehouse management.
+- Inventory tracking.
+- Supply commitments.
+- Allocation proposals.
+- Volunteer coordination.
+- Dispatch management.
+- Consignment tracking.
+- Delivery verification.
+- Distribution records.
+- Analytics.
+- CSV and appropriate humanitarian data exports.
+
+Organizations must begin unverified.
+
+Do not allow ordinary applicants to approve themselves or access unrelated organizations' private records.
+
+## 12. Supplier portal
+
+Implement:
+
+- Supplier registration.
+- Physical resource pledges.
+- Resource category selection.
+- Quantity and unit specification.
+- Product condition.
+- Expiry information.
+- Availability windows.
+- Pickup and delivery preferences.
+- Partial pledge acceptance.
+- Commitment confirmation.
+- Consignment tracking.
+- Pledge withdrawal.
+- Historical records.
+
+A pledge must not automatically become confirmed inventory or an approved allocation.
+
+Track offers, accepted commitments and physical availability separately.
+
+Do not implement financial fundraising, payment gateways or stored-value wallets.
+
+## 13. Administrator and coordinator portal
+
+Implement a complete operational administration interface.
+
+Support:
+
+- Organization approval and rejection.
+- Role provisioning and revocation.
+- Incident creation and approval.
+- Incident lifecycle management.
+- Relief-zone creation.
+- Requirement verification.
+- Allocation approval.
+- Volunteer assignment.
+- Duplicate-request review.
+- Discrepancy resolution.
+- Operational overrides.
+- Operational feature controls.
+- Audit-log inspection.
+- Aggregated analytics.
+
+Differentiate platform administration from incident-specific coordination.
+
+Require reasons and audit records for sensitive overrides.
+
+## 14. Incident management
+
+Implement the complete incident state machine defined in the blueprint.
+
+Support:
+
+- Draft incidents.
+- Verification.
+- Approval.
+- Activation.
+- Recovery.
+- Closure.
+- Archival.
+
+Maintain:
+
+- Geographical boundaries.
+- Responsible organizations.
+- Authorized coordinators.
+- Official references.
+- Operational periods.
+- Verification metadata.
+- Data freshness.
+- Visibility permissions.
+
+Support multiple concurrent incidents with strict data isolation.
+
+Do not automatically declare emergencies from news articles, AI outputs or citizen reports.
+
+## 15. GIS and interactive mapping
+
+Implement a functional geospatial dashboard.
+
+Display authorized:
+
+- Incident boundaries.
+- Affected zones.
+- Public relief centres.
+- Warehouses.
+- Distribution centres.
+- Aggregated requirements.
+- Distribution progress.
+- Resource shortages.
+- Verified accessibility constraints.
+
+Support:
+
+- Map zooming and panning.
+- Marker clustering.
+- Geospatial filters.
+- Clickable operational details.
+- GPS.
+- Manual location selection.
+- Responsive map layouts.
+- Accessible list-based alternatives.
+- GeoJSON imports and exports.
+
+Use genuine map data through an authorized provider with appropriate attribution.
+
+Do not fabricate real disaster locations or road conditions.
+
+Do not present routing recommendations as guaranteed safe.
+
+Restrict sensitive locations to authorized operational users.
+
+## 16. Humanitarian requirement management
+
+Implement verified requirement records for each:
+
+- Incident.
+- Relief zone.
+- Resource category.
+- Unit.
+- Distribution period.
+
+Support drinking water, packaged food, hygiene supplies, clothing, blankets, shelter materials, sanitation supplies, approved medical supplies, transport capacity and other blueprint-defined categories.
+
+Track requested quantities separately from verified quantities.
+
+Maintain:
+
+- Verified requirement.
+- Accepted deliveries.
+- Outstanding commitments.
+- Unallocated demand.
+- Required delivery period.
+- Coordinator-assigned priority.
+- Verification source.
+- Last updated timestamp.
+
+Do not treat unverified reports as authoritative demand.
+
+Prevent incompatible units from being combined.
+
+## 17. Resource allocation engine
+
+Implement genuine mathematical allocation logic.
+
+The fundamental calculation is:
+
+`U = max(0, R − D − C)`
+
+Where:
+
+- R is the verified requirement.
+- D is the accepted delivered quantity under the corresponding requirement definition.
+- C is the outstanding approved commitment.
+- U is the unallocated requirement.
+
+Follow the blueprint's distinction between warehouse arrival and final distribution to affected communities.
+
+Implement:
+
+- Deterministic baseline allocation.
+- Advanced constrained optimization.
+- Resource compatibility checks.
+- Supply availability.
+- Expiry constraints.
+- Transportation capacity.
+- Delivery deadlines.
+- Coordinator-assigned priorities.
+- Fairness constraints.
+- Authorized accessibility constraints.
+
+Use minimum-cost flow, linear programming or another suitable optimization approach where appropriate.
+
+The advanced implementation must be a genuine algorithm, not hardcoded recommendations or an AI-generated text response masquerading as optimization.
+
+Provide explanations for allocation proposals.
+
+Report infeasible requirements and unresolved constraints.
+
+Do not autonomously determine humanitarian eligibility or life-critical priorities.
+
+All operational allocation approvals require authorized human confirmation.
+
+## 18. Atomic duplication prevention
+
+Implement concurrency-safe transactions for authoritative inventory and requirement changes.
+
+Example:
+
+A relief camp has an outstanding requirement of 500 food packets.
+
+Organization A offers 300 packets.
+
+Organization B offers 500 packets.
+
+Concurrent allocation approvals must never reserve more than 500 packets against the same requirement.
+
+The remaining 300 packets must remain available for reassignment.
+
+Implement:
+
+- Atomic inventory reservation.
+- Transactional demand reservation.
+- Idempotency keys.
+- Version validation.
+- Reservation expiration.
+- Cancellation handling.
+- Partial fulfillment.
+- Retry behavior.
+- Conflict recovery.
+- Auditable state transitions.
+
+Prevent:
+
+- Negative inventory.
+- Excess commitments.
+- Duplicate dispatches.
+- Repeated delivery accounting.
+- Duplicate operations caused by retries.
+- Unauthorized state transitions.
+
+Test genuine simultaneous requests against the Firebase Emulator Suite.
+
+Do not simulate concurrency using only sequential frontend state updates.
+
+## 19. Fairness and transparency
+
+Ensure allocation recommendations follow verified humanitarian requirements and coordinator-approved priorities.
+
+Implement explicit safeguards against unfair treatment and systematic neglect of remote communities.
+
+Explain:
+
+- Selected resources.
+- Addressed requirements.
+- Relevant constraints.
+- Remaining unmet demand.
+- Allocation uncertainty.
+- Required approvals.
+
+Use transparent, measurable fairness constraints.
+
+Do not use protected demographic characteristics as arbitrary allocation preferences.
+
+Authorized overrides must require recorded justification.
+
+## 20. Duplicate assistance requests
+
+Implement potential duplicate detection using:
+
+- Incident identifier.
+- General location.
+- Resource category.
+- Request period.
+- Structured fields.
+- Optional semantic similarity.
+
+Provide an authorized review interface.
+
+Do not automatically delete, merge or reject similar requests.
+
+Different households in the same locality may legitimately require the same resources.
+
+Maintain review decisions and audit trails.
+
+The baseline duplicate-detection system must work without an external AI API.
+
+## 21. Inventory management
+
+Implement persistent warehouse and inventory management.
+
+Track:
+
+- Resource categories.
+- Inventory batches.
+- Quantity on hand.
+- Reserved stock.
+- Available stock.
+- Incoming stock.
+- Dispatched stock.
+- Accepted stock.
+- Damaged stock.
+- Expired stock.
+- Inventory adjustments.
+
+Maintain an auditable inventory ledger.
+
+Support lot-level expiry information.
+
+Use first-expiry-first-out allocation where appropriate.
+
+Prevent expired or unsuitable resources from being allocated.
+
+Inventory balances must be derived from consistent authoritative records.
+
+Do not allow untracked changes to operational totals.
+
+## 22. Consignment and logistics lifecycle
+
+Implement the complete lifecycle defined in the blueprint:
+
+1. Requirement verified.
+2. Resource identified.
+3. Allocation proposed.
+4. Allocation approved.
+5. Inventory reserved.
+6. Consignment created.
+7. Dispatch authorized.
+8. Consignment dispatched.
+9. Arrival acknowledged.
+10. Quantity and condition checked.
+11. Accepted delivery recorded.
+12. Actual distribution recorded.
+13. Discrepancies resolved.
+14. Inventory and demand reconciled.
+15. Audit trail completed.
+
+Support partial shipments, delays, cancellations, damaged goods, rejected deliveries and reassignment.
+
+Do not confuse warehouse receipt with delivery to affected households.
+
+Preserve all valid state transitions and reject unauthorized transitions.
+
+## 23. QR-based tracking
+
+Implement functional QR code generation and scanning.
+
+Support:
+
+- Unique consignment identifiers.
+- Smartphone rear-camera scanning.
+- Desktop webcam scanning.
+- Manual identifier entry.
+- Authorized consignment lookup.
+- Dispatch confirmation.
+- Handover acknowledgement.
+- Receipt verification.
+
+QR codes must contain opaque references rather than personal information.
+
+Scanning a QR code must not itself grant authorization or confirm delivery.
+
+Verify permissions before every state-changing operation.
+
+Test QR generation and decoding.
+
+## 24. Relief-centre management
+
+Implement:
+
+- Approved centre registration.
+- Responsible organizations.
+- Location.
+- Operational status.
+- Verified capacity.
+- Current occupancy where appropriate.
+- Accessibility facilities.
+- Available resources.
+- Contact channels.
+- Operational hours.
+- Admission procedures.
+- Data freshness.
+
+Expose only explicitly authorized public information.
+
+Do not reveal private shelter locations or survivor identities.
+
+Distinguish reported capacity from guaranteed current availability.
+
+## 25. Offline-first PWA
+
+Implement genuine offline functionality.
+
+Requirements:
+
+- Installable PWA.
+- Service-worker application caching.
+- IndexedDB-backed forms.
+- Persistent synchronization queue.
+- Offline drafts.
+- Operation identifiers.
+- Retry mechanisms.
+- Network status indicators.
+- Data freshness indicators.
+- Interrupted synchronization recovery.
+- Conflict resolution.
+
+Distinguish:
+
+- Locally saved.
+- Pending synchronization.
+- Synchronizing.
+- Server accepted.
+- Conflict detected.
+- Rejected.
+
+Offline operations must never appear server-confirmed before authoritative acceptance.
+
+Protect sensitive locally cached information.
+
+Clear appropriate private data when signing out.
+
+Test network interruptions, page reloads and synchronization retries.
+
+Do not implement an offline badge without genuine offline behavior.
+
+## 26. Image uploads and persistent storage
+
+Implement secure image upload functionality.
+
+Support:
+
+- Smartphone rear cameras.
+- Laptop webcams.
+- Gallery uploads.
+- Desktop file uploads.
+- Image previews.
+- Compression.
+- EXIF metadata removal.
+- Upload progress.
+- Retry.
+- Cancellation.
+- Authorized retrieval.
+- Authorized deletion.
+
+Use genuine persistent object storage where available.
+
+Do not store large images as Firestore base64 fields.
+
+Do not expose private survivor photographs or operational evidence publicly.
+
+Verify persistence across independent authenticated sessions when live services are available.
+
+Use appropriate access-controlled storage paths.
+
+## 27. Notifications and audit records
+
+Implement persistent in-app notifications for relevant events, including:
+
+- Assistance request updates.
+- Organization approval.
+- Volunteer assignment.
+- Allocation decisions.
+- Dispatch status.
+- Delivery confirmation.
+- Inventory discrepancies.
+- Synchronization conflicts.
+
+Implement auditable records for sensitive operations.
+
+Audit records must identify the authorized actor, action, timestamp, affected entity and appropriate context.
+
+Avoid including unnecessary personal information in logs.
+
+Prevent unauthorized audit-log modification.
+
+Do not fabricate external SMS, email or push notification delivery.
+
+## 28. Analytics and operational dashboards
+
+Implement analytics based on genuine stored records.
+
+Include:
+
+- Verified outstanding requirements.
+- Outstanding commitments.
+- Accepted deliveries.
+- Distribution progress.
+- Resource shortages.
+- Inventory utilization.
+- Volunteer utilization.
+- Allocation conflicts.
+- Delivery discrepancies.
+- Time-to-fulfillment.
+- Data freshness.
+
+Use accurate denominators and metric definitions.
+
+Prevent double counting.
+
+Do not count pledged resources as delivered assistance.
+
+Provide authorized exports.
+
+Show professional empty states when no operational data exists.
+
+Never fabricate real humanitarian achievements.
+
+## 29. Optional AI
+
+AI may assist with:
+
+- Duplicate detection.
+- Structured report extraction.
+- Translation.
+- Report summarization.
+- Resource-category suggestions.
+- Anomaly detection.
+
+Keep AI optional and disabled unless configured.
+
+The core platform must function without an AI API key.
+
+Do not send private survivor information to unauthorized external services.
+
+Treat AI output as untrusted input.
+
+Never allow AI to independently authorize allocations, declare emergencies, assign medical priorities or modify authoritative records.
+
+## 30. Security implementation
+
+Implement the blueprint's complete security model.
+
+Requirements:
+
+- Default-deny access policies.
+- Organization isolation.
+- Incident isolation.
+- Server-side validation.
+- Protected administrator roles.
+- Scoped private storage access.
+- Input validation.
+- Rate limiting.
+- Replay protection.
+- Secure error handling.
+- Secret management.
+- Sensitive-log redaction.
+
+Keep authoritative inventory, allocations and privileged operations protected by validated backend workflows.
+
+Account explicitly for Firestore security-rule expression limits, document-access limits and transactional evaluation constraints.
+
+Avoid excessively complex nested rules.
+
+The emulator suite must verify both authorized operations and rejected unauthorized operations.
+
+Never weaken authorization merely to obtain passing tests.
+
+## 31. Privacy and humanitarian safety
+
+Implement data minimization and appropriate consent.
+
+Protect:
+
+- Survivor identities.
+- Contact information.
+- Private locations.
+- Supporting photographs.
+- Volunteer details.
+- Sensitive shelter locations.
+- Restricted operational records.
+
+Public dashboards should expose aggregated and approved information only.
+
+Do not expose personal information through URLs, QR codes, public APIs or analytics.
+
+Do not claim legal or humanitarian compliance certification without independent verification.
+
+Actual emergency operations require authorization from participating humanitarian organizations.
+
+## 32. Functional UI and UX
+
+Create a polished, coherent and fully usable interface during P1.
+
+Use the preliminary Crisis Command design system:
+
+- Midnight: `#101C28`
+- Slate: `#25394A`
+- Safety amber: `#F4B942`
+- Alert red: `#E56860`
+- Emerald: `#32B88A`
+- Cloud: `#F2F5F7`
+
+Implement:
+
+- Responsive desktop navigation.
+- Mobile-friendly navigation.
+- Operational dashboards.
+- Accessible forms.
+- Useful tables and filters.
+- Functional GIS layouts.
+- Loading states.
+- Error states.
+- Empty states.
+- Network indicators.
+- Confirmation dialogs.
+- Status explanations.
+
+Support English and Hindi.
+
+Use lightweight, browser-native animations.
+
+Respect reduced-motion preferences.
+
+Do not introduce unnecessary Three.js scenes, excessive visual effects or decorative animations.
+
+P2 will perform the flagship visual refinement, but P1 must already be comfortable and fully functional.
+
+## 33. Performance requirements
+
+Optimize for budget smartphones and unreliable network conditions.
+
+Implement:
+
+- Route-level lazy loading.
+- Efficient GIS rendering.
+- Marker clustering.
+- Compressed images.
+- Minimal initial JavaScript.
+- Efficient database queries.
+- Pagination.
+- Appropriate caching.
+- Reduced unnecessary rerenders.
+
+Target mobile Lighthouse performance of at least 95 on representative public routes.
+
+Preserve the ability to support effective refresh rates from 60 to 165 Hz without artificial animation caps.
+
+Do not claim physical high-refresh verification unless tested on appropriate hardware.
+
+Record measured performance and remaining limitations.
+
+## 34. Operational activation controls
+
+Implement independent backend-enforced controls for:
+
+- Public incident information.
+- Assistance request submission.
+- Organization onboarding.
+- Volunteer registration.
+- Live resource commitments.
+- Allocation approvals.
+- Dispatch management.
+- Distribution recording.
+- Optional AI.
+
+Public informational functionality may be available before operational activation.
+
+Keep live emergency-response operations disabled until verified organizations, authorized coordinators, live service verification and institutional approval are available.
+
+Production environment settings must not override explicit operational restrictions.
+
+Provide safe suspension controls.
+
+## 35. Isolated simulation environment
+
+Implement a separate testing and simulation environment.
+
+Include a hypothetical flood scenario containing:
+
+- Ten fictional relief zones.
+- Five fictional organizations.
+- One hundred simulated volunteers.
+- Multiple warehouses.
+- Several resource categories.
+- Thousands of simulated supply units.
+- Concurrent allocation requests.
+- Partial deliveries.
+- Inventory discrepancies.
+- Network interruptions.
+
+Use this environment to demonstrate and verify the complete operational system.
+
+Clearly label all simulation data.
+
+Never place fictional records in the production database.
+
+Never show fabricated incidents, organizations or humanitarian statistics as genuine.
+
+Keep the simulation accessible through isolated testing or an explicitly identified demonstration environment, not through production role switching.
+
+## 36. Mandatory automated testing
+
+Execute comprehensive verification.
+
+Unit tests:
+
+- Allocation mathematics.
+- Optimization constraints.
+- Fairness rules.
+- Inventory accounting.
+- State transitions.
+- Validation.
+- Duplicate detection.
+- QR encoding.
+- Offline queue behavior.
+
+Firebase integration tests:
+
+- Authentication-related authorization.
+- Organization isolation.
+- Incident isolation.
+- Private media access.
+- Administrator provisioning.
+- Atomic inventory reservations.
+- Concurrent allocations.
+- Partial delivery accounting.
+- Idempotency.
+- Cancellation recovery.
+- Unauthorized operation rejection.
+
+Browser tests:
+
+- Citizen workflows.
+- Volunteer workflows.
+- NGO workflows.
+- Supplier workflows.
+- Coordinator workflows.
+- Mobile responsiveness.
+- Language switching.
+- Camera permissions.
+- GPS permissions.
+- Offline operation.
+- GIS interaction.
+
+Stress tests:
+
+- Simultaneous resource commitments.
+- Repeated API operations.
+- High transaction contention.
+- Large inventories.
+- Multiple incidents.
+- Large geospatial datasets.
+- Interrupted synchronization.
+
+Test both successful operations and adverse conditions.
+
+Record actual test counts and results.
+
+Do not claim tests were executed unless they were actually run.
+
+## 37. Algorithmic benchmark
+
+Demonstrate ReliefGrid's effectiveness against a reproducible baseline.
+
+Use identical synthetic demand, supply and transport constraints for:
+
+A. Independent or uncoordinated distribution.
+
+B. ReliefGrid's coordinated allocation engine.
+
+Measure:
+
+- Unmet verified requirements.
+- Excess allocations.
+- Duplicate commitments.
+- Inventory utilization.
+- Distribution equity.
+- Estimated transportation cost.
+- Algorithm execution time.
+
+Use deterministic scenarios and documented random seeds where applicable.
+
+Do not deliberately weaken the baseline to exaggerate improvements.
+
+Include cases where the optimized allocation offers little or no benefit.
+
+Label all benchmark outcomes as simulated rather than real disaster-response results.
+
+## 38. GitHub Actions CI
+
+Configure automated CI for the canonical repository.
+
+Include:
+
+- Clean dependency installation.
+- TypeScript verification.
+- Linting.
+- Unit tests.
+- Production build.
+- Chromium browser regression tests.
+- Firebase emulator integration tests.
+- Security-rule verification.
+- Relevant dependency security checks.
+
+Configure the Java runtime and other prerequisites required by the Firebase Emulator Suite.
+
+Do not omit emulator tests because they are computationally inconvenient.
+
+Investigate failures.
+
+Correct their underlying causes and rerun verification.
+
+Do not deploy a revision with unresolved security-critical failures.
+
+## 39. Vercel deployment
+
+Deploy the verified application to a single canonical Vercel project named `reliefgrid`, where available.
+
+Use the existing authorized project if one already exists.
+
+Configure:
+
+- Correct GitHub repository.
+- Production branch.
+- Compatible Node.js runtime.
+- Installation command.
+- Build command.
+- Output directory.
+- SPA routing.
+- Serverless API handlers.
+- Environment variables.
+- HTTPS.
+- PWA assets.
+- Appropriate security headers.
+
+Keep the public informational website accessible without Vercel account authentication.
+
+Preserve authentication and authorization for private application operations.
+
+Do not activate paid services without permission.
+
+Verify the production deployment matches the intended GitHub commit.
+
+## 40. Production smoke testing
+
+After deployment, verify:
+
+- Homepage.
+- Public navigation.
+- Login route.
+- Application health endpoint.
+- GIS loading.
+- Manifest.
+- Service worker.
+- Mobile layout.
+- Private-route protection.
+- Runtime error logs.
+
+Where authorized live Firebase access is available, verify:
+
+- Actual Google Sign-In.
+- Persistent user profiles.
+- Database writes and reads.
+- Independent authenticated sessions.
+- Persistent private image retrieval.
+- Authorized operational test workflows using isolated test records.
+
+Do not activate actual emergency incidents during testing.
+
+Remove authorized temporary verification records where appropriate.
+
+Distinguish HTTP 200 responses from verified end-to-end functionality.
+
+## 41. Health and readiness endpoint
+
+Implement `/api/health`.
+
+Accurately report:
+
+- Application availability.
+- Firebase configuration.
+- Authentication configuration.
+- Database configuration.
+- Verified database connectivity.
+- Verified persistence.
+- Storage configuration.
+- Storage verification.
+- Optional AI configuration.
+- Operational activation status.
+
+Configuration presence must never be described as successful live verification.
+
+Do not expose secrets or sensitive infrastructure details.
+
+## 42. Required documentation
+
+Create and maintain:
+
+`README.md`
+
+`docs/RELIEFGRID_BLUEPRINT.md`
+
+`docs/ARCHITECTURE.md`
+
+`docs/API_REFERENCE.md`
+
+`docs/DEPLOYMENT.md`
+
+`docs/FIREBASE_SETUP.md`
+
+`docs/SECURITY_MODEL.md`
+
+`docs/ALLOCATION_ENGINE.md`
+
+`docs/OFFLINE_ARCHITECTURE.md`
+
+`docs/BENCHMARK_RESULTS.md`
+
+`docs/REQUIREMENTS_TRACEABILITY_MATRIX.md`
+
+`docs/P1_FINAL_IMPLEMENTATION_REPORT.md`
+
+The Firebase setup guide must include the exact verified project identifiers and production hostname where available.
+
+Provide precise owner instructions for remaining external configuration.
+
+Never include private credentials.
+
+## 43. P2 handoff
+
+Prepare the repository for Google AI Studio's UI/UX refinement.
+
+Document:
+
+- Canonical GitHub repository URL.
+- Exact verified commit SHA.
+- Existing Vercel production URL.
+- Design tokens.
+- Component architecture.
+- Application routes.
+- Backend interfaces.
+- Authentication contracts.
+- Domain models.
+- Security rules.
+- Tested behavior.
+- Known limitations.
+
+Create a clear list of files and interfaces that P2 must preserve.
+
+P2 should enhance presentation without replacing backend architecture or duplicating the repository.
+
+## 44. Final acceptance criteria
+
+P1 must implement every mandatory blueprint requirement that is technically available.
+
+Classify each requirement using:
+
+- PASS.
+- PARTIAL.
+- FAIL.
+- NOT TESTED.
+- EXTERNALLY BLOCKED.
+
+Provide separate verdicts for:
+
+- Software implementation.
+- Algorithm correctness.
+- Automated verification.
+- Live Firebase verification.
+- Production deployment.
+- Humanitarian operational readiness.
+
+Do not claim 100% completion if mandatory requirements are incomplete.
+
+Do not hide limitations behind interface polish.
+
+External institutional approval is distinct from software completeness.
+
+## 45. Final delivery report
+
+Return a concise but comprehensive engineering report containing:
+
+- Implemented features.
+- Architecture decisions.
+- GitHub repository URL.
+- Final commit SHA.
+- Vercel deployment URL.
+- Firebase configuration status.
+- Authentication status.
+- Database persistence status.
+- Storage status.
+- Allocation benchmark results.
+- Unit-test results.
+- Integration-test results.
+- Browser-test results.
+- Stress-test results.
+- Security verification.
+- Performance measurements.
+- Unresolved limitations.
+- Required owner actions.
+- P2 handoff instructions.
+
+Link to the actual repository, CI runs, deployment and documentation wherever available.
+
+Clearly distinguish independently verified results from assumptions.
+
+## 46. Final directive
+
+Do not stop after planning.
+
+Do not stop after scaffolding.
+
+Do not stop after building the homepage.
+
+Do not replace complex features with placeholders.
+
+Do not create fake authentication.
+
+Do not fabricate operational records.
+
+Do not defer core engineering tasks to P2.
+
+Build all five portals.
+
+Implement genuine backend integration.
+
+Implement real allocation algorithms.
+
+Implement atomic duplication prevention.
+
+Implement persistent inventory and consignment management.
+
+Implement functional GIS.
+
+Implement offline synchronization.
+
+Implement security and privacy protections.
+
+Execute automated tests.
+
+Fix discovered defects.
+
+Rebuild.
+
+Retest.
+
+Commit.
+
+Push.
+
+Deploy the verified application where authorized.
+
+Complete all technically available requirements and explicitly document genuine external blockers.
+
+Begin P1 implementation immediately.

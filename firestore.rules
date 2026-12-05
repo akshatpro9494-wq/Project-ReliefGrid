@@ -1,0 +1,1289 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ── Reusable Hardened Primitives ─────────────────────────────────────────
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+    function isStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || (val[0] is string && val[0].size() <= 128));
+    }
+    function isNonNegNumber(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'akshatsingore@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+    function isActiveOrgMember(orgId) {
+      return isVerifiedUser()
+        && isValidId(orgId)
+        && exists(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid))
+        && get(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid)).data.status == 'active';
+    }
+    function isOrgAdmin(orgId) {
+      return isVerifiedUser()
+        && isValidId(orgId)
+        && exists(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid))
+        && get(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid)).data.status == 'active'
+        && get(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid)).data.role == 'org_admin';
+    }
+    function isOrgLogistics(orgId) {
+      return isVerifiedUser()
+        && isValidId(orgId)
+        && exists(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid))
+        && get(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid)).data.status == 'active'
+        && get(/databases/$(database)/documents/organizationMembers/$(orgId + '_' + request.auth.uid)).data.role in ['org_admin', 'warehouse_manager', 'dispatcher'];
+    }
+    function isIncidentRole(incidentId, roles) {
+      return isVerifiedUser()
+        && isValidId(incidentId)
+        && exists(/databases/$(database)/documents/incidentMemberships/$(incidentId + '_' + request.auth.uid))
+        && get(/databases/$(database)/documents/incidentMemberships/$(incidentId + '_' + request.auth.uid)).data.status == 'active'
+        && get(/databases/$(database)/documents/incidentMemberships/$(incidentId + '_' + request.auth.uid)).data.role in roles;
+    }
+    function isIncidentCoordinator(incidentId) {
+      return isIncidentRole(incidentId, ['incident_coordinator']);
+    }
+    function isIncidentVerifier(incidentId) {
+      return isIncidentRole(incidentId, ['incident_coordinator', 'verifier']);
+    }
+    function isIncidentMember(incidentId) {
+      return isIncidentRole(incidentId, ['incident_coordinator', 'verifier', 'logistics_observer', 'responder']);
+    }
+    function isOpsActive(flagName) {
+      return !exists(/databases/$(database)/documents/operationalSettings/global) || (
+        get(/databases/$(database)/documents/operationalSettings/global).data.emergencySuspension == false
+        && get(/databases/$(database)/documents/operationalSettings/global).data[flagName] == true
+      );
+    }
+
+    // ── Validation Blueprints (Pillar 2: Anti-Update-Gap) ────────────────────
+    function isValidAdminMarker(data, uid) {
+      return data.keys().hasAll(['uid', 'grantedByUid', 'reason', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'grantedByUid', 'reason', 'createdAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isValidId(data.grantedByUid)
+        && isNonEmptyString(data.reason, 300)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUser(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'preferredLang', 'platformRole', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'preferredLang', 'platformRole', 'status', 'primaryOrgId', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isNonEmptyString(data.displayName, 120)
+        && isOptionalString(data, 'email', 180)
+        && isOptionalString(data, 'phone', 24)
+        && data.preferredLang in ['en', 'hi']
+        && data.platformRole in ['citizen', 'volunteer', 'supplier', 'org_user', 'platform_admin']
+        && data.status in ['active', 'suspended']
+        && isOptionalString(data, 'primaryOrgId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrganization(data, orgId) {
+      return data.keys().hasAll(['orgId', 'name', 'orgType', 'registrationNumber', 'verificationStatus', 'applicantUid', 'operatingDistricts', 'enrolledIncidentIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['orgId', 'name', 'orgType', 'registrationNumber', 'verificationStatus', 'applicantUid', 'verifiedByUid', 'operatingDistricts', 'contactEmail', 'contactPhone', 'enrolledIncidentIds', 'createdAt', 'updatedAt'])
+        && data.orgId == orgId
+        && isNonEmptyString(data.name, 160)
+        && data.orgType in ['ngo', 'ddma_govt', 'municipal', 'supplier']
+        && isNonEmptyString(data.registrationNumber, 80)
+        && data.verificationStatus in ['pending_verification', 'verified', 'suspended', 'revoked']
+        && isValidId(data.applicantUid)
+        && isOptionalString(data, 'verifiedByUid', 128)
+        && isStringList(data.operatingDistricts, 20)
+        && isOptionalString(data, 'contactEmail', 180)
+        && isOptionalString(data, 'contactPhone', 24)
+        && isStringList(data.enrolledIncidentIds, 25)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrgApplication(data, appId) {
+      return data.keys().hasAll(['appId', 'applicantUid', 'orgName', 'orgType', 'registrationNumber', 'operatingDistricts', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['appId', 'applicantUid', 'orgName', 'orgType', 'registrationNumber', 'operatingDistricts', 'contactEmail', 'contactPhone', 'status', 'reviewedByUid', 'reviewNotes', 'createdOrgId', 'createdAt', 'updatedAt'])
+        && data.appId == appId
+        && isValidId(data.applicantUid)
+        && isNonEmptyString(data.orgName, 160)
+        && data.orgType in ['ngo', 'ddma_govt', 'municipal', 'supplier']
+        && isNonEmptyString(data.registrationNumber, 80)
+        && isStringList(data.operatingDistricts, 20)
+        && isOptionalString(data, 'contactEmail', 180)
+        && isOptionalString(data, 'contactPhone', 24)
+        && data.status in ['submitted', 'under_review', 'approved', 'rejected']
+        && isOptionalString(data, 'reviewedByUid', 128)
+        && isOptionalString(data, 'reviewNotes', 500)
+        && isOptionalString(data, 'createdOrgId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrgMember(data, memberId) {
+      return data.keys().hasAll(['memberId', 'orgId', 'uid', 'role', 'status', 'invitedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['memberId', 'orgId', 'uid', 'role', 'status', 'invitedByUid', 'createdAt', 'updatedAt'])
+        && data.memberId == memberId
+        && data.memberId == (data.orgId + '_' + data.uid)
+        && isValidId(data.orgId)
+        && isValidId(data.uid)
+        && data.role in ['org_admin', 'org_staff', 'warehouse_manager', 'dispatcher']
+        && data.status in ['active', 'invited', 'revoked']
+        && isValidId(data.invitedByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIncident(data, incidentId) {
+      return data.keys().hasAll(['incidentId', 'title', 'incidentType', 'status', 'publicVisible', 'officialReference', 'district', 'state', 'isSimulation', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['incidentId', 'title', 'titleHi', 'incidentType', 'status', 'publicVisible', 'officialReference', 'district', 'state', 'leadOrgId', 'bbox', 'boundaryCoords', 'verifiedByUid', 'dataFreshnessAt', 'isSimulation', 'createdAt', 'updatedAt'])
+        && data.incidentId == incidentId
+        && isNonEmptyString(data.title, 180)
+        && isOptionalString(data, 'titleHi', 180)
+        && data.incidentType in ['flood', 'earthquake', 'storm', 'heatwave', 'landslide', 'other']
+        && data.status in ['draft', 'under_verification', 'approved', 'active', 'recovery', 'closed', 'archived']
+        && data.publicVisible is bool
+        && isNonEmptyString(data.officialReference, 120)
+        && isNonEmptyString(data.district, 100)
+        && isNonEmptyString(data.state, 100)
+        && isOptionalString(data, 'leadOrgId', 128)
+        && isOptionalString(data, 'verifiedByUid', 128)
+        && data.isSimulation == false
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIncidentMembership(data, membershipId) {
+      return data.keys().hasAll(['membershipId', 'incidentId', 'uid', 'role', 'status', 'assignedByUid', 'justification', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['membershipId', 'incidentId', 'uid', 'orgId', 'role', 'status', 'assignedByUid', 'justification', 'createdAt', 'updatedAt'])
+        && data.membershipId == membershipId
+        && data.membershipId == (data.incidentId + '_' + data.uid)
+        && isValidId(data.incidentId)
+        && isValidId(data.uid)
+        && isOptionalString(data, 'orgId', 128)
+        && data.role in ['incident_coordinator', 'verifier', 'logistics_observer', 'responder']
+        && data.status in ['active', 'revoked']
+        && isValidId(data.assignedByUid)
+        && isNonEmptyString(data.justification, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReliefZone(data, zoneId) {
+      return data.keys().hasAll(['zoneId', 'incidentId', 'name', 'accessibilityStatus', 'remotenessScore', 'visibilityTier', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['zoneId', 'incidentId', 'name', 'nameHi', 'centroidLat', 'centroidLng', 'geohash', 'estimatedAffectedPop', 'accessibilityStatus', 'roadClosuresSummary', 'remotenessScore', 'visibilityTier', 'createdAt', 'updatedAt'])
+        && data.zoneId == zoneId
+        && isValidId(data.incidentId)
+        && isNonEmptyString(data.name, 140)
+        && isOptionalString(data, 'nameHi', 140)
+        && data.accessibilityStatus in ['accessible', 'restricted', 'cut_off', 'unassessed']
+        && (data.remotenessScore is int || data.remotenessScore is float)
+        && data.remotenessScore >= 0 && data.remotenessScore <= 1
+        && data.visibilityTier in ['public', 'incident_restricted']
+        && isOptionalString(data, 'geohash', 16)
+        && isOptionalString(data, 'roadClosuresSummary', 400)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReliefCenter(data, centerId) {
+      return data.keys().hasAll(['centerId', 'incidentId', 'zoneId', 'orgId', 'name', 'visibilityTier', 'operationalStatus', 'verifiedCapacity', 'publicVisible', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['centerId', 'incidentId', 'zoneId', 'orgId', 'name', 'addressText', 'lat', 'lng', 'visibilityTier', 'operationalStatus', 'verifiedCapacity', 'reportedOccupancy', 'accessibilityFeatures', 'contactChannel', 'operationalHours', 'admissionProcedure', 'publicVisible', 'capacityVerifiedAt', 'createdAt', 'updatedAt'])
+        && data.centerId == centerId
+        && isValidId(data.incidentId)
+        && isValidId(data.zoneId)
+        && isValidId(data.orgId)
+        && isNonEmptyString(data.name, 160)
+        && data.visibilityTier in ['public', 'org_restricted', 'incident_restricted', 'sensitive']
+        && data.operationalStatus in ['preparing', 'open', 'at_capacity', 'temporarily_closed', 'closed']
+        && isNonNegNumber(data.verifiedCapacity)
+        && data.publicVisible is bool
+        && (data.visibilityTier != 'sensitive' || data.publicVisible == false)
+        && isOptionalString(data, 'addressText', 240)
+        && isOptionalString(data, 'contactChannel', 120)
+        && isOptionalString(data, 'operationalHours', 120)
+        && isOptionalString(data, 'admissionProcedure', 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogItem(data, resourceId) {
+      return data.keys().hasAll(['resourceId', 'category', 'name', 'baseUnit', 'active'])
+        && data.keys().hasOnly(['resourceId', 'category', 'name', 'nameHi', 'baseUnit', 'isPerishable', 'requiresMedicalAuth', 'isDiscrete', 'active'])
+        && data.resourceId == resourceId
+        && isNonEmptyString(data.category, 64)
+        && isNonEmptyString(data.name, 120)
+        && isOptionalString(data, 'nameHi', 120)
+        && isNonEmptyString(data.baseUnit, 32)
+        && data.active is bool;
+    }
+
+    function isValidRequirement(data, reqId) {
+      return data.keys().hasAll(['requirementId', 'incidentId', 'zoneId', 'resourceId', 'baseUnit', 'periodKey', 'requestedQty', 'verifiedQty', 'deliveredQty', 'committedQty', 'unallocatedQty', 'priorityLevel', 'verificationStatus', 'version', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['requirementId', 'incidentId', 'zoneId', 'resourceId', 'category', 'baseUnit', 'periodKey', 'requestedQty', 'verifiedQty', 'deliveredQty', 'committedQty', 'unallocatedQty', 'priorityLevel', 'verificationStatus', 'verificationSource', 'verifiedByUid', 'version', 'createdAt', 'updatedAt'])
+        && data.requirementId == reqId
+        && isValidId(data.incidentId)
+        && isValidId(data.zoneId)
+        && isValidId(data.resourceId)
+        && isNonEmptyString(data.baseUnit, 32)
+        && isNonEmptyString(data.periodKey, 40)
+        && isNonNegNumber(data.requestedQty)
+        && isNonNegNumber(data.verifiedQty)
+        && isNonNegNumber(data.deliveredQty)
+        && isNonNegNumber(data.committedQty)
+        && isNonNegNumber(data.unallocatedQty)
+        && (
+          (data.verifiedQty - data.deliveredQty - data.committedQty >= 0 && data.unallocatedQty == data.verifiedQty - data.deliveredQty - data.committedQty) ||
+          (data.verifiedQty - data.deliveredQty - data.committedQty < 0 && data.unallocatedQty == 0)
+        )
+        && data.priorityLevel is int && data.priorityLevel >= 1 && data.priorityLevel <= 5
+        && data.verificationStatus in ['pending', 'verified', 'revised', 'closed']
+        && data.version is int && data.version >= 1
+        && isOptionalString(data, 'category', 64)
+        && isOptionalString(data, 'verificationSource', 160)
+        && isOptionalString(data, 'verifiedByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWarehouse(data, warehouseId) {
+      return data.keys().hasAll(['warehouseId', 'orgId', 'name', 'district', 'visibilityTier', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['warehouseId', 'orgId', 'name', 'district', 'addressText', 'lat', 'lng', 'visibilityTier', 'status', 'coldChainCapable', 'enrolledIncidentIds', 'createdAt', 'updatedAt'])
+        && data.warehouseId == warehouseId
+        && isValidId(data.orgId)
+        && isNonEmptyString(data.name, 140)
+        && isNonEmptyString(data.district, 100)
+        && data.visibilityTier in ['org_restricted', 'incident_restricted', 'sensitive']
+        && data.status in ['active', 'full', 'inactive']
+        && isOptionalString(data, 'addressText', 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryBatch(data, batchId) {
+      return data.keys().hasAll(['batchId', 'warehouseId', 'orgId', 'resourceId', 'baseUnit', 'lotCode', 'onHandQty', 'reservedQty', 'availableQty', 'dispatchedQty', 'damagedQty', 'expiredQty', 'condition', 'version', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['batchId', 'warehouseId', 'orgId', 'resourceId', 'baseUnit', 'lotCode', 'onHandQty', 'reservedQty', 'availableQty', 'incomingQty', 'dispatchedQty', 'damagedQty', 'expiredQty', 'condition', 'expiryIso', 'medicalAuthorized', 'version', 'createdAt', 'updatedAt'])
+        && data.batchId == batchId
+        && isValidId(data.warehouseId)
+        && isValidId(data.orgId)
+        && isValidId(data.resourceId)
+        && isNonEmptyString(data.baseUnit, 32)
+        && isNonEmptyString(data.lotCode, 64)
+        && isNonNegNumber(data.onHandQty)
+        && isNonNegNumber(data.reservedQty)
+        && isNonNegNumber(data.availableQty)
+        && data.availableQty == data.onHandQty - data.reservedQty
+        && isNonNegNumber(data.dispatchedQty)
+        && isNonNegNumber(data.damagedQty)
+        && isNonNegNumber(data.expiredQty)
+        && data.condition in ['new', 'good', 'usable_minor_wear', 'damaged', 'expired']
+        && isOptionalString(data, 'expiryIso', 40)
+        && data.version is int && data.version >= 1
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryMovement(data, movementId) {
+      return data.keys().hasAll(['movementId', 'batchId', 'orgId', 'movementType', 'reason', 'actorUid', 'createdAt'])
+        && data.keys().hasOnly(['movementId', 'batchId', 'warehouseId', 'orgId', 'movementType', 'deltaOnHand', 'deltaReserved', 'deltaDispatched', 'referenceType', 'referenceId', 'reason', 'actorUid', 'createdAt'])
+        && data.movementId == movementId
+        && isValidId(data.batchId)
+        && isValidId(data.orgId)
+        && data.movementType in ['intake', 'reserve', 'release_reservation', 'dispatch', 'accept_delivery', 'damage', 'expire', 'adjustment', 'return']
+        && isNonEmptyString(data.reason, 300)
+        && data.actorUid == request.auth.uid
+        && isOptionalString(data, 'warehouseId', 128)
+        && isOptionalString(data, 'referenceType', 40)
+        && isOptionalString(data, 'referenceId', 128)
+        && data.createdAt == request.time;
+    }
+
+    function isValidPledge(data, pledgeId) {
+      return data.keys().hasAll(['pledgeId', 'supplierUid', 'incidentId', 'resourceId', 'offeredQty', 'normalizedQty', 'committedQty', 'baseUnit', 'status', 'verifiedPhysically', 'version', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['pledgeId', 'supplierUid', 'supplierOrgId', 'incidentId', 'resourceId', 'offeredQty', 'originalUnit', 'normalizedQty', 'committedQty', 'fulfilledQty', 'baseUnit', 'condition', 'expiryIso', 'availableFromIso', 'availableUntilIso', 'logisticsMode', 'pickupLocation', 'restrictions', 'status', 'verifiedPhysically', 'version', 'createdAt', 'updatedAt'])
+        && data.pledgeId == pledgeId
+        && isValidId(data.supplierUid)
+        && isValidId(data.incidentId)
+        && isValidId(data.resourceId)
+        && (data.offeredQty is int || data.offeredQty is float) && data.offeredQty > 0
+        && (data.normalizedQty is int || data.normalizedQty is float) && data.normalizedQty > 0
+        && isNonNegNumber(data.committedQty)
+        && data.committedQty <= data.normalizedQty
+        && isNonEmptyString(data.baseUnit, 32)
+        && data.status in ['submitted', 'under_review', 'approved', 'partially_committed', 'fully_committed', 'withdrawn', 'expired', 'fulfilled']
+        && data.verifiedPhysically is bool
+        && data.version is int && data.version >= 1
+        && isOptionalString(data, 'supplierOrgId', 128)
+        && isOptionalString(data, 'originalUnit', 32)
+        && isOptionalString(data, 'condition', 32)
+        && isOptionalString(data, 'expiryIso', 40)
+        && isOptionalString(data, 'availableFromIso', 40)
+        && isOptionalString(data, 'availableUntilIso', 40)
+        && isOptionalString(data, 'logisticsMode', 32)
+        && isOptionalString(data, 'pickupLocation', 200)
+        && isOptionalString(data, 'restrictions', 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAllocation(data, allocationId) {
+      return data.keys().hasAll(['allocationId', 'incidentId', 'requirementId', 'sourceType', 'sourceId', 'sourceOrgId', 'proposedQty', 'approvedQty', 'status', 'proposedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['allocationId', 'incidentId', 'requirementId', 'zoneId', 'resourceId', 'baseUnit', 'sourceType', 'sourceId', 'sourceOrgId', 'proposedQty', 'approvedQty', 'status', 'proposalOrigin', 'explanationReason', 'overrideJustification', 'proposedByUid', 'approvedByUid', 'idempotencyKey', 'createdAt', 'updatedAt'])
+        && data.allocationId == allocationId
+        && isValidId(data.incidentId)
+        && isValidId(data.requirementId)
+        && data.sourceType in ['inventory_batch', 'pledge']
+        && isValidId(data.sourceId)
+        && isValidId(data.sourceOrgId)
+        && (data.proposedQty is int || data.proposedQty is float) && data.proposedQty > 0
+        && isNonNegNumber(data.approvedQty)
+        && data.approvedQty <= data.proposedQty
+        && data.status in ['proposed', 'approved', 'partially_fulfilled', 'fulfilled', 'rejected', 'cancelled', 'expired']
+        && isValidId(data.proposedByUid)
+        && isOptionalString(data, 'zoneId', 128)
+        && isOptionalString(data, 'resourceId', 128)
+        && isOptionalString(data, 'baseUnit', 32)
+        && isOptionalString(data, 'proposalOrigin', 40)
+        && isOptionalString(data, 'explanationReason', 400)
+        && isOptionalString(data, 'overrideJustification', 400)
+        && isOptionalString(data, 'approvedByUid', 128)
+        && isOptionalString(data, 'idempotencyKey', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReservation(data, resId) {
+      return data.keys().hasAll(['reservationId', 'allocationId', 'incidentId', 'requirementId', 'sourceOrgId', 'reservedQty', 'status', 'version', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['reservationId', 'allocationId', 'incidentId', 'requirementId', 'sourceType', 'sourceId', 'sourceOrgId', 'reservedQty', 'dispatchedQty', 'deliveredQty', 'status', 'expiresIso', 'version', 'createdAt', 'updatedAt'])
+        && data.reservationId == resId
+        && isValidId(data.allocationId)
+        && isValidId(data.incidentId)
+        && isValidId(data.requirementId)
+        && isValidId(data.sourceOrgId)
+        && (data.reservedQty is int || data.reservedQty is float) && data.reservedQty > 0
+        && data.status in ['active', 'partially_dispatched', 'completed', 'released', 'expired']
+        && data.version is int && data.version >= 1
+        && isOptionalString(data, 'sourceType', 32)
+        && isOptionalString(data, 'sourceId', 128)
+        && isOptionalString(data, 'expiresIso', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConsignment(data, cnsId) {
+      return data.keys().hasAll(['consignmentId', 'qrToken', 'incidentId', 'sourceOrgId', 'dispatchedQty', 'acceptedQty', 'damagedQty', 'distributedQty', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['consignmentId', 'qrToken', 'incidentId', 'allocationId', 'reservationId', 'sourceOrgId', 'destinationType', 'destinationId', 'destinationZoneId', 'resourceId', 'baseUnit', 'dispatchedQty', 'acceptedQty', 'damagedQty', 'distributedQty', 'status', 'vehicleInfo', 'assignedVolunteerUid', 'createdAt', 'updatedAt'])
+        && data.consignmentId == cnsId
+        && data.qrToken is string && data.qrToken.size() >= 8 && data.qrToken.size() <= 64 && data.qrToken.matches('^rgc_[A-Za-z0-9]+$')
+        && isValidId(data.incidentId)
+        && isValidId(data.sourceOrgId)
+        && (data.dispatchedQty is int || data.dispatchedQty is float) && data.dispatchedQty > 0
+        && isNonNegNumber(data.acceptedQty)
+        && isNonNegNumber(data.damagedQty)
+        && isNonNegNumber(data.distributedQty)
+        && data.distributedQty <= data.acceptedQty
+        && data.status in ['created', 'dispatch_approved', 'in_transit', 'arrived', 'received_accepted', 'received_with_discrepancy', 'rejected', 'returned', 'cancelled', 'closed']
+        && isOptionalString(data, 'allocationId', 128)
+        && isOptionalString(data, 'reservationId', 128)
+        && isOptionalString(data, 'destinationType', 32)
+        && isOptionalString(data, 'destinationId', 128)
+        && isOptionalString(data, 'destinationZoneId', 128)
+        && isOptionalString(data, 'resourceId', 128)
+        && isOptionalString(data, 'baseUnit', 32)
+        && isOptionalString(data, 'vehicleInfo', 120)
+        && isOptionalString(data, 'assignedVolunteerUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeliveryEvent(data, eventId) {
+      return data.keys().hasAll(['eventId', 'consignmentId', 'incidentId', 'eventType', 'actorUid', 'createdAt'])
+        && data.keys().hasOnly(['eventId', 'consignmentId', 'incidentId', 'eventType', 'acceptedQty', 'damagedQty', 'shortageQty', 'notes', 'scanMethod', 'actorUid', 'createdAt'])
+        && data.eventId == eventId
+        && isValidId(data.consignmentId)
+        && isValidId(data.incidentId)
+        && data.eventType in ['dispatch_verified', 'handover', 'arrival_acknowledged', 'receipt_verified', 'discrepancy_reported', 'rejected', 'returned']
+        && data.actorUid == request.auth.uid
+        && isOptionalString(data, 'notes', 400)
+        && isOptionalString(data, 'scanMethod', 24)
+        && data.createdAt == request.time;
+    }
+
+    function isValidDistributionEvent(data, distId) {
+      return data.keys().hasAll(['distributionId', 'consignmentId', 'incidentId', 'zoneId', 'orgId', 'distributedQty', 'recordedByUid', 'createdAt'])
+        && data.keys().hasOnly(['distributionId', 'consignmentId', 'incidentId', 'zoneId', 'centerId', 'orgId', 'resourceId', 'distributedQty', 'baseUnit', 'beneficiaryHouseholdsCount', 'recordedByUid', 'createdAt'])
+        && data.distributionId == distId
+        && isValidId(data.consignmentId)
+        && isValidId(data.incidentId)
+        && isValidId(data.zoneId)
+        && isValidId(data.orgId)
+        && (data.distributedQty is int || data.distributedQty is float) && data.distributedQty > 0
+        && data.recordedByUid == request.auth.uid
+        && isOptionalString(data, 'centerId', 128)
+        && isOptionalString(data, 'resourceId', 128)
+        && isOptionalString(data, 'baseUnit', 32)
+        && data.createdAt == request.time;
+    }
+
+    function isValidVolunteerProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'ageBracket', 'skills', 'languages', 'preferredDistricts', 'activeAssignmentsCount', 'maxConcurrentTasks', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'ageBracket', 'skills', 'verifiedQualificationCodes', 'languages', 'availabilityText', 'preferredDistricts', 'affiliatedOrgId', 'activeAssignmentsCount', 'maxConcurrentTasks', 'safetyPolicyAccepted', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && data.ageBracket in ['18_plus', 'under_18']
+        && isStringList(data.skills, 20)
+        && isStringList(data.languages, 10)
+        && isStringList(data.preferredDistricts, 15)
+        && data.activeAssignmentsCount is int && data.activeAssignmentsCount >= 0
+        && data.maxConcurrentTasks is int && data.maxConcurrentTasks >= 1 && data.maxConcurrentTasks <= 5
+        && isOptionalString(data, 'displayName', 120)
+        && isOptionalString(data, 'availabilityText', 160)
+        && isOptionalString(data, 'affiliatedOrgId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data, taskId) {
+      return data.keys().hasAll(['taskId', 'incidentId', 'orgId', 'title', 'isHazardousOrSpecialized', 'minAge18', 'slotsNeeded', 'slotsFilled', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['taskId', 'incidentId', 'zoneId', 'orgId', 'title', 'category', 'isHazardousOrSpecialized', 'requiredQualifications', 'requiredLanguages', 'minAge18', 'slotsNeeded', 'slotsFilled', 'shiftStartIso', 'shiftEndIso', 'status', 'createdAt', 'updatedAt'])
+        && data.taskId == taskId
+        && isValidId(data.incidentId)
+        && isValidId(data.orgId)
+        && isNonEmptyString(data.title, 160)
+        && data.isHazardousOrSpecialized is bool
+        && data.minAge18 is bool
+        && data.slotsNeeded is int && data.slotsNeeded >= 1 && data.slotsNeeded <= 200
+        && data.slotsFilled is int && data.slotsFilled >= 0 && data.slotsFilled <= data.slotsNeeded
+        && data.status in ['open', 'assigned', 'in_progress', 'completed', 'cancelled']
+        && isOptionalString(data, 'zoneId', 128)
+        && isOptionalString(data, 'category', 48)
+        && isOptionalString(data, 'shiftStartIso', 40)
+        && isOptionalString(data, 'shiftEndIso', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTaskAssignment(data, assignmentId) {
+      return data.keys().hasAll(['assignmentId', 'taskId', 'incidentId', 'uid', 'status', 'safetyAcknowledged', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['assignmentId', 'taskId', 'incidentId', 'uid', 'status', 'safetyAcknowledged', 'approvedByUid', 'hoursLogged', 'completionNotes', 'createdAt', 'updatedAt'])
+        && data.assignmentId == assignmentId
+        && data.assignmentId == (data.taskId + '_' + data.uid)
+        && isValidId(data.taskId)
+        && isValidId(data.incidentId)
+        && isValidId(data.uid)
+        && data.status in ['proposed', 'accepted', 'declined', 'active', 'completed', 'cancelled']
+        && data.safetyAcknowledged is bool
+        && isOptionalString(data, 'approvedByUid', 128)
+        && isOptionalString(data, 'completionNotes', 400)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAssistanceRequest(data, requestId) {
+      return data.keys().hasAll(['requestId', 'trackingTokenHash', 'reporterUid', 'incidentId', 'localityText', 'locationSource', 'category', 'description', 'consentGiven', 'status', 'clientOperationId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['requestId', 'trackingTokenHash', 'reporterUid', 'incidentId', 'zoneId', 'localityText', 'approxLat', 'approxLng', 'geohash', 'locationSource', 'category', 'resourceId', 'requestedQty', 'description', 'contactChannel', 'consentGiven', 'status', 'linkedRequirementId', 'duplicateGroupId', 'clientOperationId', 'createdAt', 'updatedAt'])
+        && data.requestId == requestId
+        && isNonEmptyString(data.trackingTokenHash, 128)
+        && isValidId(data.reporterUid)
+        && isValidId(data.incidentId)
+        && isNonEmptyString(data.localityText, 200)
+        && data.locationSource in ['gps', 'manual']
+        && isNonEmptyString(data.category, 64)
+        && isNonEmptyString(data.description, 1000)
+        && data.consentGiven == true
+        && data.status in ['submitted', 'under_review', 'verified_linked', 'potential_duplicate', 'merged', 'rejected', 'fulfilled_proxy', 'withdrawn']
+        && isNonEmptyString(data.clientOperationId, 128)
+        && isOptionalString(data, 'zoneId', 128)
+        && isOptionalString(data, 'geohash', 16)
+        && isOptionalString(data, 'resourceId', 128)
+        && isOptionalString(data, 'contactChannel', 120)
+        && isOptionalString(data, 'linkedRequirementId', 128)
+        && isOptionalString(data, 'duplicateGroupId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDuplicateReview(data, reviewId) {
+      return data.keys().hasAll(['reviewId', 'incidentId', 'primaryRequestId', 'candidateRequestId', 'similarityScore', 'decision', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['reviewId', 'incidentId', 'primaryRequestId', 'candidateRequestId', 'similarityScore', 'matchSignals', 'decision', 'decidedByUid', 'decisionReason', 'createdAt', 'updatedAt'])
+        && data.reviewId == reviewId
+        && isValidId(data.incidentId)
+        && isValidId(data.primaryRequestId)
+        && isValidId(data.candidateRequestId)
+        && (data.similarityScore is int || data.similarityScore is float)
+        && data.similarityScore >= 0 && data.similarityScore <= 1
+        && data.decision in ['pending', 'confirmed_duplicate', 'distinct_households', 'appealed']
+        && isOptionalString(data, 'decidedByUid', 128)
+        && isOptionalString(data, 'decisionReason', 400)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, notifId) {
+      return data.keys().hasAll(['notificationId', 'recipientUid', 'type', 'title', 'body', 'read', 'createdAt'])
+        && data.keys().hasOnly(['notificationId', 'recipientUid', 'incidentId', 'type', 'title', 'body', 'actionUrl', 'read', 'createdAt'])
+        && data.notificationId == notifId
+        && isValidId(data.recipientUid)
+        && isNonEmptyString(data.type, 64)
+        && isNonEmptyString(data.title, 160)
+        && isNonEmptyString(data.body, 500)
+        && data.read is bool
+        && isOptionalString(data, 'incidentId', 128)
+        && isOptionalString(data, 'actionUrl', 200)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidOperationalSettings(data, settingsId) {
+      return settingsId == 'global'
+        && data.keys().hasAll(['settingsId', 'publicIncidentInfo', 'citizenRequests', 'orgOnboarding', 'volunteerRegistration', 'liveCommitments', 'allocationApprovals', 'dispatchManagement', 'distributionRecording', 'optionalAiEnabled', 'emergencySuspension', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['settingsId', 'publicIncidentInfo', 'citizenRequests', 'orgOnboarding', 'volunteerRegistration', 'liveCommitments', 'allocationApprovals', 'dispatchManagement', 'distributionRecording', 'optionalAiEnabled', 'emergencySuspension', 'suspensionBanner', 'updatedByUid', 'updatedAt'])
+        && data.settingsId == 'global'
+        && data.publicIncidentInfo is bool
+        && data.citizenRequests is bool
+        && data.orgOnboarding is bool
+        && data.volunteerRegistration is bool
+        && data.liveCommitments is bool
+        && data.allocationApprovals is bool
+        && data.dispatchManagement is bool
+        && data.distributionRecording is bool
+        && data.optionalAiEnabled is bool
+        && data.emergencySuspension is bool
+        && isOptionalString(data, 'suspensionBanner', 280)
+        && isValidId(data.updatedByUid)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAuditLog(data, auditId) {
+      return data.keys().hasAll(['auditId', 'actorUid', 'actorRole', 'action', 'targetCollection', 'targetId', 'createdAt'])
+        && data.keys().hasOnly(['auditId', 'actorUid', 'actorRole', 'action', 'targetCollection', 'targetId', 'incidentId', 'orgId', 'reason', 'summary', 'createdAt'])
+        && data.auditId == auditId
+        && data.actorUid == request.auth.uid
+        && isNonEmptyString(data.actorRole, 48)
+        && isNonEmptyString(data.action, 96)
+        && isNonEmptyString(data.targetCollection, 64)
+        && isNonEmptyString(data.targetId, 128)
+        && isOptionalString(data, 'incidentId', 128)
+        && isOptionalString(data, 'orgId', 128)
+        && isOptionalString(data, 'reason', 400)
+        && isOptionalString(data, 'summary', 500)
+        && data.createdAt == request.time;
+    }
+
+    function isValidIdempotencyKey(data, keyHash) {
+      return data.keys().hasAll(['keyHash', 'actorUid', 'endpoint', 'createdAt'])
+        && data.keys().hasOnly(['keyHash', 'actorUid', 'endpoint', 'createdAt'])
+        && data.keyHash == keyHash
+        && data.actorUid == request.auth.uid
+        && isNonEmptyString(data.endpoint, 120)
+        && data.createdAt == request.time;
+    }
+
+    // ── Collection Rules ─────────────────────────────────────────────────────
+
+    match /admins/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminMarker(incoming(), uid) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    match /users/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidUser(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().status == 'active'
+        && (incoming().platformRole in ['citizen', 'volunteer', 'supplier'] || isAdmin());
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidUser(incoming(), uid)
+        && incoming().createdAt == existing().createdAt
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (request.auth.uid == uid
+            && existing().status == 'active'
+            && incoming().platformRole == existing().platformRole
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLang', 'phone', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+    }
+
+    match /organizations/{orgId} {
+      allow get: if isValidId(orgId) && (
+        existing().verificationStatus == 'verified'
+        || (isVerifiedUser() && existing().applicantUid == request.auth.uid)
+        || isActiveOrgMember(orgId)
+        || isAdmin()
+      );
+      allow list: if existing().verificationStatus == 'verified'
+        || (isVerifiedUser() && existing().applicantUid == request.auth.uid)
+        || isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(orgId)
+        && isValidOrganization(incoming(), orgId)
+        && incoming().applicantUid == request.auth.uid
+        && incoming().verificationStatus == 'pending_verification'
+        && incoming().enrolledIncidentIds.size() == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isOpsActive('orgOnboarding');
+      allow update: if isVerifiedUser()
+        && isValidId(orgId)
+        && isValidOrganization(incoming(), orgId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().applicantUid == existing().applicantUid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOrgAdmin(orgId)
+            && incoming().verificationStatus == existing().verificationStatus
+            && incoming().enrolledIncidentIds == existing().enrolledIncidentIds
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'operatingDistricts', 'contactEmail', 'contactPhone', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /organizationApplications/{appId} {
+      allow get: if isVerifiedUser() && isValidId(appId) && (existing().applicantUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().applicantUid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(appId)
+        && isValidOrgApplication(incoming(), appId)
+        && incoming().applicantUid == request.auth.uid
+        && incoming().status == 'submitted'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isOpsActive('orgOnboarding');
+      allow update: if isVerifiedUser()
+        && isValidId(appId)
+        && isValidOrgApplication(incoming(), appId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().applicantUid == existing().applicantUid
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedByUid', 'reviewNotes', 'createdOrgId', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /organizationMembers/{memberId} {
+      allow get: if isVerifiedUser() && isValidId(memberId) && (
+        existing().uid == request.auth.uid
+        || isOrgAdmin(existing().orgId)
+        || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().uid == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(memberId)
+        && isValidOrgMember(incoming(), memberId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/organizations/$(incoming().orgId))
+        && (isAdmin() || isOrgAdmin(incoming().orgId));
+      allow update: if isVerifiedUser()
+        && isValidId(memberId)
+        && isValidOrgMember(incoming(), memberId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().orgId == existing().orgId
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isOrgAdmin(existing().orgId))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /incidents/{incidentId} {
+      allow get: if isValidId(incidentId) && (
+        (existing().publicVisible == true && existing().status in ['active', 'recovery'])
+        || isIncidentMember(incidentId)
+        || isAdmin()
+      );
+      allow list: if (existing().publicVisible == true && existing().status in ['active', 'recovery'])
+        || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(incidentId)
+        && isValidIncident(incoming(), incidentId)
+        && incoming().status == 'draft'
+        && incoming().publicVisible == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(incidentId)
+        && isValidIncident(incoming(), incidentId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isIncidentCoordinator(incidentId)
+            && existing().status != 'archived'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'titleHi', 'status', 'publicVisible', 'officialReference', 'dataFreshnessAt', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /incidentMemberships/{membershipId} {
+      allow get: if isVerifiedUser() && isValidId(membershipId) && (
+        existing().uid == request.auth.uid
+        || isIncidentCoordinator(existing().incidentId)
+        || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().uid == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(membershipId)
+        && isValidIncidentMembership(incoming(), membershipId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/incidents/$(incoming().incidentId))
+        && (isAdmin() || isIncidentCoordinator(incoming().incidentId));
+      allow update: if isVerifiedUser()
+        && isValidId(membershipId)
+        && isValidIncidentMembership(incoming(), membershipId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().incidentId == existing().incidentId
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isIncidentCoordinator(existing().incidentId))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'justification', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /reliefZones/{zoneId} {
+      allow get: if isValidId(zoneId) && (
+        existing().visibilityTier == 'public'
+        || isIncidentMember(existing().incidentId)
+        || isAdmin()
+      );
+      allow list: if existing().visibilityTier == 'public' || isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(zoneId)
+        && isValidReliefZone(incoming(), zoneId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/incidents/$(incoming().incidentId))
+        && (isAdmin() || isIncidentCoordinator(incoming().incidentId));
+      allow update: if isVerifiedUser()
+        && isValidId(zoneId)
+        && isValidReliefZone(incoming(), zoneId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().incidentId == existing().incidentId
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isIncidentCoordinator(existing().incidentId))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nameHi', 'accessibilityStatus', 'roadClosuresSummary', 'remotenessScore', 'estimatedAffectedPop', 'visibilityTier', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /reliefCenters/{centerId} {
+      // Sensitive shelters strictly hidden from public AND unassigned platform admins
+      allow get: if isValidId(centerId) && (
+        (existing().publicVisible == true && existing().visibilityTier == 'public')
+        || isActiveOrgMember(existing().orgId)
+        || isIncidentCoordinator(existing().incidentId)
+      );
+      allow list: if existing().publicVisible == true && existing().visibilityTier == 'public';
+      allow create: if isVerifiedUser()
+        && isValidId(centerId)
+        && isValidReliefCenter(incoming(), centerId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/incidents/$(incoming().incidentId))
+        && (isIncidentCoordinator(incoming().incidentId) || (isOrgAdmin(incoming().orgId) && incoming().publicVisible == false));
+      allow update: if isVerifiedUser()
+        && isValidId(centerId)
+        && isValidReliefCenter(incoming(), centerId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().incidentId == existing().incidentId
+        && incoming().orgId == existing().orgId
+        && incoming().updatedAt == request.time
+        && (
+          isIncidentCoordinator(existing().incidentId) ||
+          (isOrgAdmin(existing().orgId)
+            && incoming().publicVisible == existing().publicVisible
+            && incoming().diff(existing()).affectedKeys().hasOnly(['operationalStatus', 'reportedOccupancy', 'capacityVerifiedAt', 'operationalHours', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /resourceCatalog/{resourceId} {
+      allow get: if isValidId(resourceId) && existing().active == true;
+      allow list: if existing().active == true || isAdmin();
+      allow create, update: if isAdmin() && isValidId(resourceId) && isValidCatalogItem(incoming(), resourceId);
+      allow delete: if false;
+    }
+
+    match /requirements/{requirementId} {
+      allow get: if isValidId(requirementId) && (
+        existing().verificationStatus == 'verified'
+        || isIncidentMember(existing().incidentId)
+        || isAdmin()
+      );
+      allow list: if existing().verificationStatus == 'verified' || isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(requirementId)
+        && isValidRequirement(incoming(), requirementId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/incidents/$(incoming().incidentId))
+        && (isIncidentCoordinator(incoming().incidentId) || isAdmin());
+      allow update: if isVerifiedUser()
+        && isValidId(requirementId)
+        && isValidRequirement(incoming(), requirementId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().incidentId == existing().incidentId
+        && incoming().resourceId == existing().resourceId
+        && incoming().baseUnit == existing().baseUnit
+        && incoming().version == existing().version + 1
+        && incoming().updatedAt == request.time
+        && (isIncidentCoordinator(existing().incidentId) || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['requestedQty', 'verifiedQty', 'deliveredQty', 'committedQty', 'unallocatedQty', 'priorityLevel', 'verificationStatus', 'verificationSource', 'verifiedByUid', 'version', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /warehouses/{warehouseId} {
+      allow get: if isVerifiedUser() && isValidId(warehouseId) && (isActiveOrgMember(existing().orgId) || isAdmin());
+      allow list: if isVerifiedUser() && (isActiveOrgMember(existing().orgId) || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(warehouseId)
+        && isValidWarehouse(incoming(), warehouseId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/organizations/$(incoming().orgId))
+        && (isOrgLogistics(incoming().orgId) || isAdmin());
+      allow update: if isVerifiedUser()
+        && isValidId(warehouseId)
+        && isValidWarehouse(incoming(), warehouseId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().orgId == existing().orgId
+        && incoming().updatedAt == request.time
+        && (isOrgLogistics(existing().orgId) || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'status', 'visibilityTier', 'coldChainCapable', 'enrolledIncidentIds', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /inventoryBatches/{batchId} {
+      allow get: if isVerifiedUser() && isValidId(batchId) && (isActiveOrgMember(existing().orgId) || isAdmin());
+      allow list: if isVerifiedUser() && (isActiveOrgMember(existing().orgId) || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(batchId)
+        && isValidInventoryBatch(incoming(), batchId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/warehouses/$(incoming().warehouseId))
+        && (isOrgLogistics(incoming().orgId) || isAdmin());
+      allow update: if isVerifiedUser()
+        && isValidId(batchId)
+        && isValidInventoryBatch(incoming(), batchId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().orgId == existing().orgId
+        && incoming().warehouseId == existing().warehouseId
+        && incoming().resourceId == existing().resourceId
+        && incoming().version == existing().version + 1
+        && incoming().updatedAt == request.time
+        && (isOrgLogistics(existing().orgId) || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['onHandQty', 'reservedQty', 'availableQty', 'incomingQty', 'dispatchedQty', 'damagedQty', 'expiredQty', 'condition', 'version', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /inventoryMovements/{movementId} {
+      allow get: if isVerifiedUser() && isValidId(movementId) && (isActiveOrgMember(existing().orgId) || isAdmin());
+      allow list: if isVerifiedUser() && (isActiveOrgMember(existing().orgId) || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(movementId)
+        && isValidInventoryMovement(incoming(), movementId)
+        && exists(/databases/$(database)/documents/inventoryBatches/$(incoming().batchId))
+        && (isOrgLogistics(incoming().orgId) || isAdmin());
+      allow update, delete: if false; // Immutable append-only ledger
+    }
+
+    match /pledges/{pledgeId} {
+      allow get: if isVerifiedUser() && isValidId(pledgeId) && (
+        existing().supplierUid == request.auth.uid
+        || isIncidentCoordinator(existing().incidentId)
+        || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (existing().supplierUid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(pledgeId)
+        && isValidPledge(incoming(), pledgeId)
+        && incoming().supplierUid == request.auth.uid
+        && incoming().status == 'submitted'
+        && incoming().committedQty == 0
+        && incoming().verifiedPhysically == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isOpsActive('liveCommitments');
+      allow update: if isVerifiedUser()
+        && isValidId(pledgeId)
+        && isValidPledge(incoming(), pledgeId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().supplierUid == existing().supplierUid
+        && incoming().incidentId == existing().incidentId
+        && incoming().version == existing().version + 1
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isIncidentCoordinator(existing().incidentId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'committedQty', 'fulfilledQty', 'verifiedPhysically', 'version', 'updatedAt'])) ||
+          (existing().supplierUid == request.auth.uid
+            && existing().status in ['submitted', 'under_review', 'approved']
+            && incoming().status == 'withdrawn'
+            && incoming().committedQty == 0
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'version', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /allocations/{allocationId} {
+      allow get: if isVerifiedUser() && isValidId(allocationId) && (
+        isActiveOrgMember(existing().sourceOrgId)
+        || isIncidentMember(existing().incidentId)
+        || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (isActiveOrgMember(existing().sourceOrgId) || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(allocationId)
+        && isValidAllocation(incoming(), allocationId)
+        && incoming().proposedByUid == request.auth.uid
+        && incoming().status == 'proposed'
+        && incoming().approvedQty == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/requirements/$(incoming().requirementId))
+        && (isOrgAdmin(incoming().sourceOrgId) || isIncidentCoordinator(incoming().incidentId) || isAdmin());
+      allow update: if isVerifiedUser()
+        && isValidId(allocationId)
+        && isValidAllocation(incoming(), allocationId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().incidentId == existing().incidentId
+        && incoming().requirementId == existing().requirementId
+        && incoming().updatedAt == request.time
+        && isOpsActive('allocationApprovals')
+        && (isIncidentCoordinator(existing().incidentId) || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['approvedQty', 'status', 'approvedByUid', 'overrideJustification', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /reservations/{reservationId} {
+      allow get: if isVerifiedUser() && isValidId(reservationId) && (
+        isActiveOrgMember(existing().sourceOrgId)
+        || isIncidentCoordinator(existing().incidentId)
+        || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (isActiveOrgMember(existing().sourceOrgId) || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(reservationId)
+        && isValidReservation(incoming(), reservationId)
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isOpsActive('allocationApprovals')
+        && (isIncidentCoordinator(incoming().incidentId) || isAdmin());
+      allow update: if isVerifiedUser()
+        && isValidId(reservationId)
+        && isValidReservation(incoming(), reservationId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().allocationId == existing().allocationId
+        && incoming().version == existing().version + 1
+        && incoming().updatedAt == request.time
+        && (isIncidentCoordinator(existing().incidentId) || isOrgLogistics(existing().sourceOrgId) || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['dispatchedQty', 'deliveredQty', 'status', 'version', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /consignments/{consignmentId} {
+      allow get: if isVerifiedUser() && isValidId(consignmentId) && (
+        isActiveOrgMember(existing().sourceOrgId)
+        || existing().assignedVolunteerUid == request.auth.uid
+        || isIncidentMember(existing().incidentId)
+        || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        isActiveOrgMember(existing().sourceOrgId)
+        || existing().assignedVolunteerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(consignmentId)
+        && isValidConsignment(incoming(), consignmentId)
+        && incoming().status == 'created'
+        && incoming().acceptedQty == 0
+        && incoming().distributedQty == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isOpsActive('dispatchManagement')
+        && (isOrgLogistics(incoming().sourceOrgId) || isIncidentCoordinator(incoming().incidentId) || isAdmin());
+      allow update: if isVerifiedUser()
+        && isValidId(consignmentId)
+        && isValidConsignment(incoming(), consignmentId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().qrToken == existing().qrToken
+        && incoming().incidentId == existing().incidentId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (existing().status != 'closed'
+            && (isOrgLogistics(existing().sourceOrgId) || isIncidentCoordinator(existing().incidentId))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedQty', 'damagedQty', 'distributedQty', 'vehicleInfo', 'assignedVolunteerUid', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /deliveryEvents/{eventId} {
+      allow get: if isVerifiedUser() && isValidId(eventId) && (isIncidentMember(existing().incidentId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(eventId)
+        && isValidDeliveryEvent(incoming(), eventId)
+        && exists(/databases/$(database)/documents/consignments/$(incoming().consignmentId))
+        && (isIncidentMember(incoming().incidentId) || isAdmin());
+      allow update, delete: if false; // Immutable
+    }
+
+    match /distributionEvents/{distributionId} {
+      allow get: if isVerifiedUser() && isValidId(distributionId) && (isActiveOrgMember(existing().orgId) || isIncidentMember(existing().incidentId) || isAdmin());
+      allow list: if isVerifiedUser() && (isActiveOrgMember(existing().orgId) || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(distributionId)
+        && isValidDistributionEvent(incoming(), distributionId)
+        && isOpsActive('distributionRecording')
+        && exists(/databases/$(database)/documents/consignments/$(incoming().consignmentId))
+        && (isActiveOrgMember(incoming().orgId) || isIncidentCoordinator(incoming().incidentId) || isAdmin());
+      allow update, delete: if false; // Immutable
+    }
+
+    match /volunteerProfiles/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidVolunteerProfile(incoming(), uid)
+        && incoming().activeAssignmentsCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isOpsActive('volunteerRegistration');
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidVolunteerProfile(incoming(), uid)
+        && incoming().createdAt == existing().createdAt
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (request.auth.uid == uid
+            && incoming().activeAssignmentsCount == existing().activeAssignmentsCount
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'ageBracket', 'skills', 'languages', 'availabilityText', 'preferredDistricts', 'affiliatedOrgId', 'maxConcurrentTasks', 'safetyPolicyAccepted', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+    }
+
+    match /tasks/{taskId} {
+      allow get: if isVerifiedUser() && isValidId(taskId) && (
+        (existing().status == 'open' && existing().isHazardousOrSpecialized == false)
+        || isActiveOrgMember(existing().orgId)
+        || isIncidentMember(existing().incidentId)
+        || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        (existing().status == 'open' && existing().isHazardousOrSpecialized == false)
+        || isAdmin()
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(taskId)
+        && isValidTask(incoming(), taskId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isOrgAdmin(incoming().orgId) || isIncidentCoordinator(incoming().incidentId) || isAdmin());
+      allow update: if isVerifiedUser()
+        && isValidId(taskId)
+        && isValidTask(incoming(), taskId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().incidentId == existing().incidentId
+        && incoming().updatedAt == request.time
+        && (isOrgAdmin(existing().orgId) || isIncidentCoordinator(existing().incidentId) || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['slotsFilled', 'status', 'title', 'shiftStartIso', 'shiftEndIso', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /taskAssignments/{assignmentId} {
+      allow get: if isVerifiedUser() && isValidId(assignmentId) && (
+        existing().uid == request.auth.uid
+        || isIncidentCoordinator(existing().incidentId)
+        || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (existing().uid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(assignmentId)
+        && isValidTaskAssignment(incoming(), assignmentId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/tasks/$(incoming().taskId))
+        && (
+          isAdmin() ||
+          isIncidentCoordinator(incoming().incidentId) ||
+          (incoming().uid == request.auth.uid
+            && incoming().safetyAcknowledged == true
+            && get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.isHazardousOrSpecialized == false)
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(assignmentId)
+        && isValidTaskAssignment(incoming(), assignmentId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().taskId == existing().taskId
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          isIncidentCoordinator(existing().incidentId) ||
+          (existing().uid == request.auth.uid
+            && existing().status in ['proposed', 'accepted', 'active']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'safetyAcknowledged', 'hoursLogged', 'completionNotes', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Platform Admin PII Shield: Admins WITHOUT incidentMemberships are intentionally EXCLUDED
+    match /assistanceRequests/{requestId} {
+      allow get: if isVerifiedUser() && isValidId(requestId) && (
+        existing().reporterUid == request.auth.uid
+        || isIncidentVerifier(existing().incidentId)
+      );
+      allow list: if isVerifiedUser() && (
+        existing().reporterUid == request.auth.uid
+        || isIncidentVerifier(existing().incidentId)
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidAssistanceRequest(incoming(), requestId)
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'submitted'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isOpsActive('citizenRequests');
+      allow update: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidAssistanceRequest(incoming(), requestId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().incidentId == existing().incidentId
+        && incoming().updatedAt == request.time
+        && (
+          (existing().reporterUid == request.auth.uid
+            && existing().status in ['submitted', 'under_review']
+            && incoming().status in ['submitted', 'under_review', 'withdrawn']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['localityText', 'description', 'requestedQty', 'contactChannel', 'status', 'updatedAt'])) ||
+          (isIncidentVerifier(existing().incidentId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'zoneId', 'linkedRequirementId', 'duplicateGroupId', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /duplicateReviews/{reviewId} {
+      allow get: if isVerifiedUser() && isValidId(reviewId) && isIncidentVerifier(existing().incidentId);
+      allow list: if isVerifiedUser() && isIncidentVerifier(existing().incidentId);
+      allow create: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidDuplicateReview(incoming(), reviewId)
+        && incoming().decision == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isIncidentVerifier(incoming().incidentId);
+      allow update: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidDuplicateReview(incoming(), reviewId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().incidentId == existing().incidentId
+        && incoming().updatedAt == request.time
+        && isIncidentVerifier(existing().incidentId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['decision', 'decidedByUid', 'decisionReason', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isVerifiedUser() && isValidId(notificationId) && existing().recipientUid == request.auth.uid;
+      allow list: if isVerifiedUser() && existing().recipientUid == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(notificationId)
+        && isValidNotification(incoming(), notificationId)
+        && incoming().createdAt == request.time
+        && (incoming().recipientUid == request.auth.uid || isAdmin());
+      allow update: if isVerifiedUser()
+        && isValidId(notificationId)
+        && isValidNotification(incoming(), notificationId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().recipientUid == existing().recipientUid
+        && existing().recipientUid == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if false;
+    }
+
+    match /operationalSettings/{settingsId} {
+      allow get: if settingsId == 'global';
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && settingsId == 'global'
+        && isValidOperationalSettings(incoming(), settingsId);
+      allow delete: if false;
+    }
+
+    match /auditLogs/{auditId} {
+      allow get: if isVerifiedUser() && isValidId(auditId) && (
+        isAdmin()
+        || ('incidentId' in existing() && isIncidentCoordinator(existing().incidentId))
+        || ('orgId' in existing() && isOrgAdmin(existing().orgId))
+      );
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(auditId)
+        && isValidAuditLog(incoming(), auditId);
+      allow update, delete: if false; // Immutable append-only audit trail
+    }
+
+    match /idempotencyKeys/{keyHash} {
+      allow get: if isVerifiedUser() && isValidId(keyHash) && existing().actorUid == request.auth.uid;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(keyHash)
+        && isValidIdempotencyKey(incoming(), keyHash);
+      allow update, delete: if false; // Immutable
+    }
+  }
+}

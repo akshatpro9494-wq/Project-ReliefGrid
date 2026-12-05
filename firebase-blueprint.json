@@ -1,0 +1,548 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted platform administrator marker document keyed by UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedByUid", "reason", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with language preference and server/admin-controlled role metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "preferredLang": { "type": "string", "enum": ["en", "hi"] },
+        "platformRole": { "type": "string", "enum": ["citizen", "volunteer", "supplier", "org_user", "platform_admin"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "primaryOrgId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "preferredLang", "platformRole", "status", "createdAt", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Verified, pending, or suspended humanitarian NGO, municipal agency, or institutional supplier.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "orgType": { "type": "string", "enum": ["ngo", "ddma_govt", "municipal", "supplier"] },
+        "registrationNumber": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "verificationStatus": { "type": "string", "enum": ["pending_verification", "verified", "suspended", "revoked"] },
+        "applicantUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "operatingDistricts": { "type": "array", "description": "Bounded list <= 20 districts" },
+        "contactEmail": { "type": "string", "maxLength": 180 },
+        "contactPhone": { "type": "string", "maxLength": 24 },
+        "enrolledIncidentIds": { "type": "array", "description": "Bounded list <= 25 incident IDs" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "orgType", "registrationNumber", "verificationStatus", "applicantUid", "operatingDistricts", "enrolledIncidentIds", "createdAt", "updatedAt"]
+    },
+    "OrganizationApplication": {
+      "title": "OrganizationApplication",
+      "description": "NGO/supplier onboarding application requiring platform admin verification.",
+      "type": "object",
+      "properties": {
+        "appId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "orgType": { "type": "string", "enum": ["ngo", "ddma_govt", "municipal", "supplier"] },
+        "registrationNumber": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "operatingDistricts": { "type": "array" },
+        "status": { "type": "string", "enum": ["submitted", "under_review", "approved", "rejected"] },
+        "reviewNotes": { "type": "string", "maxLength": 500 },
+        "createdOrgId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appId", "applicantUid", "orgName", "orgType", "registrationNumber", "operatingDistricts", "status", "createdAt", "updatedAt"]
+    },
+    "OrganizationMember": {
+      "title": "OrganizationMember",
+      "description": "Composite membership doc ({orgId}_{uid}) enabling O(1) security rule lookups.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["org_admin", "org_staff", "warehouse_manager", "dispatcher"] },
+        "status": { "type": "string", "enum": ["active", "invited", "revoked"] },
+        "invitedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "orgId", "uid", "role", "status", "invitedByUid", "createdAt", "updatedAt"]
+    },
+    "Incident": {
+      "title": "Incident",
+      "description": "Authoritative disaster emergency lifecycle record.",
+      "type": "object",
+      "properties": {
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "titleHi": { "type": "string", "maxLength": 180 },
+        "incidentType": { "type": "string", "enum": ["flood", "earthquake", "storm", "heatwave", "landslide", "other"] },
+        "status": { "type": "string", "enum": ["draft", "under_verification", "approved", "active", "recovery", "closed", "archived"] },
+        "publicVisible": { "type": "boolean" },
+        "officialReference": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "state": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "isSimulation": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["incidentId", "title", "incidentType", "status", "publicVisible", "officialReference", "district", "state", "isSimulation", "createdAt", "updatedAt"]
+    },
+    "IncidentMembership": {
+      "title": "IncidentMembership",
+      "description": "Composite authorization doc ({incidentId}_{uid}) isolating global platform admins from incident-scoped PII and operations.",
+      "type": "object",
+      "properties": {
+        "membershipId": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["incident_coordinator", "verifier", "logistics_observer", "responder"] },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "assignedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "justification": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["membershipId", "incidentId", "uid", "role", "status", "assignedByUid", "justification", "createdAt", "updatedAt"]
+    },
+    "ReliefZone": {
+      "title": "ReliefZone",
+      "description": "Operational ward/panchayat sub-area inside an incident with accessibility and remoteness equity score.",
+      "type": "object",
+      "properties": {
+        "zoneId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "nameHi": { "type": "string", "maxLength": 140 },
+        "accessibilityStatus": { "type": "string", "enum": ["accessible", "restricted", "cut_off", "unassessed"] },
+        "remotenessScore": { "type": "number" },
+        "visibilityTier": { "type": "string", "enum": ["public", "incident_restricted"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["zoneId", "incidentId", "name", "accessibilityStatus", "remotenessScore", "visibilityTier", "createdAt", "updatedAt"]
+    },
+    "ReliefCenter": {
+      "title": "ReliefCenter",
+      "description": "Approved public or sensitive shelter/relief camp with timestamped capacity.",
+      "type": "object",
+      "properties": {
+        "centerId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "zoneId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "visibilityTier": { "type": "string", "enum": ["public", "org_restricted", "incident_restricted", "sensitive"] },
+        "operationalStatus": { "type": "string", "enum": ["preparing", "open", "at_capacity", "temporarily_closed", "closed"] },
+        "verifiedCapacity": { "type": "number" },
+        "publicVisible": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["centerId", "incidentId", "zoneId", "orgId", "name", "visibilityTier", "operationalStatus", "verifiedCapacity", "publicVisible", "createdAt", "updatedAt"]
+    },
+    "ResourceCatalogItem": {
+      "title": "ResourceCatalogItem",
+      "description": "Canonical taxonomy of 11 humanitarian resource categories and unit conversion multipliers.",
+      "type": "object",
+      "properties": {
+        "resourceId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameHi": { "type": "string", "maxLength": 120 },
+        "baseUnit": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "active": { "type": "boolean" }
+      },
+      "required": ["resourceId", "category", "name", "baseUnit", "active"]
+    },
+    "Requirement": {
+      "title": "Requirement",
+      "description": "Authoritative verified humanitarian demand tracking R, D, C, and U = max(0, R - D - C).",
+      "type": "object",
+      "properties": {
+        "requirementId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "zoneId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "resourceId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "baseUnit": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "periodKey": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "requestedQty": { "type": "number" },
+        "verifiedQty": { "type": "number" },
+        "deliveredQty": { "type": "number" },
+        "committedQty": { "type": "number" },
+        "unallocatedQty": { "type": "number" },
+        "priorityLevel": { "type": "number" },
+        "verificationStatus": { "type": "string", "enum": ["pending", "verified", "revised", "closed"] },
+        "version": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requirementId", "incidentId", "zoneId", "resourceId", "baseUnit", "periodKey", "requestedQty", "verifiedQty", "deliveredQty", "committedQty", "unallocatedQty", "priorityLevel", "verificationStatus", "version", "createdAt", "updatedAt"]
+    },
+    "Warehouse": {
+      "title": "Warehouse",
+      "description": "Organization-owned supply depot never exposed publicly.",
+      "type": "object",
+      "properties": {
+        "warehouseId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "visibilityTier": { "type": "string", "enum": ["org_restricted", "incident_restricted", "sensitive"] },
+        "status": { "type": "string", "enum": ["active", "full", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warehouseId", "orgId", "name", "district", "visibilityTier", "status", "createdAt", "updatedAt"]
+    },
+    "InventoryBatch": {
+      "title": "InventoryBatch",
+      "description": "Lot-level warehouse stock with FEFO expiry tracking and non-negative balance invariants.",
+      "type": "object",
+      "properties": {
+        "batchId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "warehouseId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "resourceId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "baseUnit": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "lotCode": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "onHandQty": { "type": "number" },
+        "reservedQty": { "type": "number" },
+        "availableQty": { "type": "number" },
+        "dispatchedQty": { "type": "number" },
+        "damagedQty": { "type": "number" },
+        "expiredQty": { "type": "number" },
+        "condition": { "type": "string", "enum": ["new", "good", "usable_minor_wear", "damaged", "expired"] },
+        "version": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["batchId", "warehouseId", "orgId", "resourceId", "baseUnit", "lotCode", "onHandQty", "reservedQty", "availableQty", "dispatchedQty", "damagedQty", "expiredQty", "condition", "version", "createdAt", "updatedAt"]
+    },
+    "InventoryMovement": {
+      "title": "InventoryMovement",
+      "description": "Append-only immutable inventory movement ledger entry.",
+      "type": "object",
+      "properties": {
+        "movementId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "batchId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "movementType": { "type": "string", "enum": ["intake", "reserve", "release_reservation", "dispatch", "accept_delivery", "damage", "expire", "adjustment", "return"] },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["movementId", "batchId", "orgId", "movementType", "reason", "actorUid", "createdAt"]
+    },
+    "Pledge": {
+      "title": "Pledge",
+      "description": "Physical supplier/NGO resource pledge isolated from confirmed stock and delivered metrics.",
+      "type": "object",
+      "properties": {
+        "pledgeId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "resourceId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "offeredQty": { "type": "number" },
+        "normalizedQty": { "type": "number" },
+        "committedQty": { "type": "number" },
+        "baseUnit": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "status": { "type": "string", "enum": ["submitted", "under_review", "approved", "partially_committed", "fully_committed", "withdrawn", "expired", "fulfilled"] },
+        "verifiedPhysically": { "type": "boolean" },
+        "version": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pledgeId", "supplierUid", "incidentId", "resourceId", "offeredQty", "normalizedQty", "committedQty", "baseUnit", "status", "verifiedPhysically", "version", "createdAt", "updatedAt"]
+    },
+    "Allocation": {
+      "title": "Allocation",
+      "description": "Proposed or approved match between verified requirement and supply source with explanation.",
+      "type": "object",
+      "properties": {
+        "allocationId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "requirementId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "sourceType": { "type": "string", "enum": ["inventory_batch", "pledge"] },
+        "sourceId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "sourceOrgId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "proposedQty": { "type": "number" },
+        "approvedQty": { "type": "number" },
+        "status": { "type": "string", "enum": ["proposed", "approved", "partially_fulfilled", "fulfilled", "rejected", "cancelled", "expired"] },
+        "proposedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["allocationId", "incidentId", "requirementId", "sourceType", "sourceId", "sourceOrgId", "proposedQty", "approvedQty", "status", "proposedByUid", "createdAt", "updatedAt"]
+    },
+    "Reservation": {
+      "title": "Reservation",
+      "description": "Atomic reservation lock binding allocation, requirement, and supply source.",
+      "type": "object",
+      "properties": {
+        "reservationId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "allocationId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "requirementId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "sourceOrgId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "reservedQty": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "partially_dispatched", "completed", "released", "expired"] },
+        "version": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reservationId", "allocationId", "incidentId", "requirementId", "sourceOrgId", "reservedQty", "status", "version", "createdAt", "updatedAt"]
+    },
+    "Consignment": {
+      "title": "Consignment",
+      "description": "Physical shipment tracked via opaque rgc_ QR identifier across 15 lifecycle steps.",
+      "type": "object",
+      "properties": {
+        "consignmentId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "qrToken": { "type": "string", "minLength": 8, "maxLength": 64, "pattern": "^rgc_[A-Za-z0-9]+$" },
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "sourceOrgId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "dispatchedQty": { "type": "number" },
+        "acceptedQty": { "type": "number" },
+        "damagedQty": { "type": "number" },
+        "distributedQty": { "type": "number" },
+        "status": { "type": "string", "enum": ["created", "dispatch_approved", "in_transit", "arrived", "received_accepted", "received_with_discrepancy", "rejected", "returned", "cancelled", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["consignmentId", "qrToken", "incidentId", "sourceOrgId", "dispatchedQty", "acceptedQty", "damagedQty", "distributedQty", "status", "createdAt", "updatedAt"]
+    },
+    "DeliveryEvent": {
+      "title": "DeliveryEvent",
+      "description": "Immutable handover and warehouse/camp receipt event distinct from community distribution.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "consignmentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "eventType": { "type": "string" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "consignmentId", "incidentId", "eventType", "actorUid", "createdAt"]
+    },
+    "DistributionEvent": {
+      "title": "DistributionEvent",
+      "description": "Last-mile community distribution record containing aggregate counts only (no survivor PII).",
+      "type": "object",
+      "properties": {
+        "distributionId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "consignmentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "zoneId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "distributedQty": { "type": "number" },
+        "recordedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["distributionId", "consignmentId", "incidentId", "zoneId", "orgId", "distributedQty", "recordedByUid", "createdAt"]
+    },
+    "VolunteerProfile": {
+      "title": "VolunteerProfile",
+      "description": "Volunteer skills, languages, age bracket, and server/coordinator-verified qualifications.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ageBracket": { "type": "string", "enum": ["18_plus", "under_18"] },
+        "skills": { "type": "array" },
+        "languages": { "type": "array" },
+        "preferredDistricts": { "type": "array" },
+        "activeAssignmentsCount": { "type": "number" },
+        "maxConcurrentTasks": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "ageBracket", "skills", "languages", "preferredDistricts", "activeAssignmentsCount", "maxConcurrentTasks", "createdAt", "updatedAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Incident volunteer task with hazardous/specialized gating.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "isHazardousOrSpecialized": { "type": "boolean" },
+        "minAge18": { "type": "boolean" },
+        "slotsNeeded": { "type": "number" },
+        "slotsFilled": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "assigned", "in_progress", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["taskId", "incidentId", "orgId", "title", "isHazardousOrSpecialized", "minAge18", "slotsNeeded", "slotsFilled", "status", "createdAt", "updatedAt"]
+    },
+    "TaskAssignment": {
+      "title": "TaskAssignment",
+      "description": "Composite volunteer task assignment ({taskId}_{uid}) preventing duplicates.",
+      "type": "object",
+      "properties": {
+        "assignmentId": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "taskId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["proposed", "accepted", "declined", "active", "completed", "cancelled"] },
+        "safetyAcknowledged": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assignmentId", "taskId", "incidentId", "uid", "status", "safetyAcknowledged", "createdAt", "updatedAt"]
+    },
+    "AssistanceRequest": {
+      "title": "AssistanceRequest",
+      "description": "Citizen assistance request isolated from Platform Admin PII access unless incident-assigned.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trackingTokenHash": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "localityText": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "locationSource": { "type": "string", "enum": ["gps", "manual"] },
+        "category": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "description": { "type": "string", "minLength": 4, "maxLength": 1000 },
+        "consentGiven": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["submitted", "under_review", "verified_linked", "potential_duplicate", "merged", "rejected", "fulfilled_proxy", "withdrawn"] },
+        "clientOperationId": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "trackingTokenHash", "reporterUid", "incidentId", "localityText", "locationSource", "category", "description", "consentGiven", "status", "clientOperationId", "createdAt", "updatedAt"]
+    },
+    "DuplicateReview": {
+      "title": "DuplicateReview",
+      "description": "Human-in-the-loop duplicate citizen request review queue (no auto-deletion).",
+      "type": "object",
+      "properties": {
+        "reviewId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "incidentId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "primaryRequestId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "candidateRequestId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "similarityScore": { "type": "number" },
+        "decision": { "type": "string", "enum": ["pending", "confirmed_duplicate", "distinct_households", "appealed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reviewId", "incidentId", "primaryRequestId", "candidateRequestId", "similarityScore", "decision", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Scoped in-app notification for user.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 500 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "recipientUid", "type", "title", "body", "read", "createdAt"]
+    },
+    "OperationalSettings": {
+      "title": "OperationalSettings",
+      "description": "Authoritative singleton controlling 9 independent operational activation flags and emergency suspension.",
+      "type": "object",
+      "properties": {
+        "settingsId": { "type": "string", "enum": ["global"] },
+        "publicIncidentInfo": { "type": "boolean" },
+        "citizenRequests": { "type": "boolean" },
+        "orgOnboarding": { "type": "boolean" },
+        "volunteerRegistration": { "type": "boolean" },
+        "liveCommitments": { "type": "boolean" },
+        "allocationApprovals": { "type": "boolean" },
+        "dispatchManagement": { "type": "boolean" },
+        "distributionRecording": { "type": "boolean" },
+        "optionalAiEnabled": { "type": "boolean" },
+        "emergencySuspension": { "type": "boolean" },
+        "suspensionBanner": { "type": "string", "maxLength": 280 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["settingsId", "publicIncidentInfo", "citizenRequests", "orgOnboarding", "volunteerRegistration", "liveCommitments", "allocationApprovals", "dispatchManagement", "distributionRecording", "optionalAiEnabled", "emergencySuspension", "updatedByUid", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only operational and security audit log.",
+      "type": "object",
+      "properties": {
+        "auditId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorRole": { "type": "string", "maxLength": 48 },
+        "action": { "type": "string", "maxLength": 96 },
+        "targetCollection": { "type": "string", "maxLength": 64 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["auditId", "actorUid", "actorRole", "action", "targetCollection", "targetId", "createdAt"]
+    },
+    "IdempotencyKey": {
+      "title": "IdempotencyKey",
+      "description": "Transactionally written idempotency lock preventing duplicate mutations on retries.",
+      "type": "object",
+      "properties": {
+        "keyHash": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "endpoint": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["keyHash", "actorUid", "endpoint", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminMarker" }, "description": "Platform administrator markers" },
+    "/users/{uid}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User profiles and preferences" },
+    "/organizations/{orgId}": { "schema": { "$ref": "#/entities/Organization" }, "description": "NGO, municipal, and supplier orgs" },
+    "/organizationApplications/{appId}": { "schema": { "$ref": "#/entities/OrganizationApplication" }, "description": "Onboarding queue" },
+    "/organizationMembers/{memberId}": { "schema": { "$ref": "#/entities/OrganizationMember" }, "description": "Composite org membership" },
+    "/incidents/{incidentId}": { "schema": { "$ref": "#/entities/Incident" }, "description": "Disaster incident lifecycle" },
+    "/incidentMemberships/{membershipId}": { "schema": { "$ref": "#/entities/IncidentMembership" }, "description": "Incident-scoped coordinator/responder roles" },
+    "/reliefZones/{zoneId}": { "schema": { "$ref": "#/entities/ReliefZone" }, "description": "Operational relief zones" },
+    "/reliefCenters/{centerId}": { "schema": { "$ref": "#/entities/ReliefCenter" }, "description": "Relief camps and shelters" },
+    "/resourceCatalog/{resourceId}": { "schema": { "$ref": "#/entities/ResourceCatalogItem" }, "description": "Standardized 11-category resource taxonomy" },
+    "/requirements/{requirementId}": { "schema": { "$ref": "#/entities/Requirement" }, "description": "Verified demand records (R, D, C, U)" },
+    "/warehouses/{warehouseId}": { "schema": { "$ref": "#/entities/Warehouse" }, "description": "Private staging warehouses" },
+    "/inventoryBatches/{batchId}": { "schema": { "$ref": "#/entities/InventoryBatch" }, "description": "Lot-level warehouse inventory" },
+    "/inventoryMovements/{movementId}": { "schema": { "$ref": "#/entities/InventoryMovement" }, "description": "Immutable inventory ledger" },
+    "/pledges/{pledgeId}": { "schema": { "$ref": "#/entities/Pledge" }, "description": "Physical supplier/NGO pledges" },
+    "/allocations/{allocationId}": { "schema": { "$ref": "#/entities/Allocation" }, "description": "Allocation proposals and approvals" },
+    "/reservations/{reservationId}": { "schema": { "$ref": "#/entities/Reservation" }, "description": "Atomic stock & demand reservation locks" },
+    "/consignments/{consignmentId}": { "schema": { "$ref": "#/entities/Consignment" }, "description": "QR-tracked physical consignments" },
+    "/deliveryEvents/{eventId}": { "schema": { "$ref": "#/entities/DeliveryEvent" }, "description": "Immutable handover/receipt events" },
+    "/distributionEvents/{distributionId}": { "schema": { "$ref": "#/entities/DistributionEvent" }, "description": "Last-mile community distribution events" },
+    "/volunteerProfiles/{uid}": { "schema": { "$ref": "#/entities/VolunteerProfile" }, "description": "Volunteer profiles and qualifications" },
+    "/tasks/{taskId}": { "schema": { "$ref": "#/entities/Task" }, "description": "Operational volunteer tasks" },
+    "/taskAssignments/{assignmentId}": { "schema": { "$ref": "#/entities/TaskAssignment" }, "description": "Volunteer task assignments" },
+    "/assistanceRequests/{requestId}": { "schema": { "$ref": "#/entities/AssistanceRequest" }, "description": "Citizen assistance requests (PII isolated)" },
+    "/duplicateReviews/{reviewId}": { "schema": { "$ref": "#/entities/DuplicateReview" }, "description": "Potential duplicate request queue" },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "User notifications" },
+    "/operationalSettings/{settingsId}": { "schema": { "$ref": "#/entities/OperationalSettings" }, "description": "Global operational feature activation toggles" },
+    "/auditLogs/{auditId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Append-only tamper-evident audit logs" },
+    "/idempotencyKeys/{keyHash}": { "schema": { "$ref": "#/entities/IdempotencyKey" }, "description": "Replay protection keys" }
+  }
+}

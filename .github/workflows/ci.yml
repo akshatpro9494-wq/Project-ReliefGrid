@@ -1,0 +1,57 @@
+name: ReliefGrid CI (Cloudflare Workers)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, 'refinement/**']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, Rules, Unit, Worker & Dry-Run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Security-rules ESLint check
+        run: npm run lint:rules
+
+      - name: Pure domain unit tests
+        run: npm run test:unit
+
+      - name: Cloudflare Worker Fetch API & JWT tests
+        run: npm run test:worker
+
+      - name: Production Vite build
+        run: npm run build
+
+      - name: Secret leakage check on frontend dist/
+        run: |
+          if grep -rnE "FIREBASE_SERVICE_ACCOUNT_JSON|BEGIN PRIVATE KEY|CRON_SECRET|GEMINI_API_KEY|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|\"type\"\\s*:\\s*\"service_account\"" dist/ --exclude-dir=aistudio; then
+            echo "ERROR: Server secret marker detected in frontend dist/ bundle!"
+            exit 1
+          fi
+
+      - name: Wrangler deployment dry run (no production deploy)
+        run: npx wrangler deploy --dry-run --env="" --outdir .wrangler/dry-run
+
+  # Production deployment is intentionally disabled during P1.5.
+  # To enable later after owner authorization, configure GitHub repository secrets
+  # CLOUDFLARE_API_TOKEN (scoped to Workers Scripts:Edit) and CLOUDFLARE_ACCOUNT_ID,
+  # or connect the repository directly via Cloudflare Workers Git Integration.

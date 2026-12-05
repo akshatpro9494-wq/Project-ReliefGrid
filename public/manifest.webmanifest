@@ -1,0 +1,34 @@
+{
+  "id": "/",
+  "name": "ReliefGrid Humanitarian Coordination",
+  "short_name": "ReliefGrid",
+  "description": "Every resource. Where it's needed. When it's needed. Offline-resilient disaster-relief logistics and volunteer coordination.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#101C28",
+  "background_color": "#101C28",
+  "categories": ["utilities", "government", "productivity"],
+  "lang": "en-IN",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

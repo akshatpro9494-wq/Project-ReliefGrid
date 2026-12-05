@@ -1,0 +1,6 @@
+{
+  "name": "ReliefGrid",
+  "description": "Every resource. Where it's needed. When it's needed. Offline-resilient, transactionally safe humanitarian disaster-relief coordination platform.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

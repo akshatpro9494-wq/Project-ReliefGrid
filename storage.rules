@@ -1,0 +1,50 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Default deny: zero public buckets
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isVerifiedUser() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidImage() {
+      return request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    function isValidDocument() {
+      return request.resource.size <= 5 * 1024 * 1024
+        && (request.resource.contentType.matches('image/(jpeg|png|webp)')
+            || request.resource.contentType == 'application/pdf');
+    }
+
+    // Citizen request photos (EXIF-stripped client-side prior to upload)
+    // NOTE: Uses explicit database ID matching firebase-applet-config.json (update if targeting (default))
+    match /incidents/{incidentId}/requests/{requestId}/{uploaderUid}/{fileName} {
+      allow create: if isVerifiedUser()
+        && request.auth.uid == uploaderUid
+        && isValidImage();
+      allow read: if isVerifiedUser() && (
+        request.auth.uid == uploaderUid ||
+        firestore.exists(/databases/(default)/documents/incidentMemberships/$(incidentId + '_' + request.auth.uid))
+      );
+      allow delete: if isVerifiedUser() && request.auth.uid == uploaderUid;
+    }
+
+    // Organization onboarding verification documents
+    match /organizations/{orgId}/verification/{uploaderUid}/{fileName} {
+      allow create: if isVerifiedUser()
+        && request.auth.uid == uploaderUid
+        && isValidDocument();
+      allow read: if isVerifiedUser() && (
+        request.auth.uid == uploaderUid ||
+        request.auth.token.email == 'akshatsingore@gmail.com' ||
+        firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
+      );
+      allow delete: if isVerifiedUser() && request.auth.uid == uploaderUid;
+    }
+  }
+}

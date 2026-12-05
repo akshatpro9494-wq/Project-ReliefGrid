@@ -1,0 +1,18 @@
+# Local Cloudflare Worker runtime secrets (copy to .dev.vars; NEVER commit .dev.vars)
+# For deployed Workers, upload confidential values via: `npx wrangler secret put <NAME>`
+
+# Optional Gemini API key (disabled by default; core ReliefGrid works without any AI key)
+GEMINI_API_KEY=
+
+# Optional provider selector ('none' | 'gemini'). Defaults to 'none'.
+AI_PROVIDER=none
+
+# Optional bearer secret protecting POST /api/v1/maintenance/cron
+CRON_SECRET=
+
+# Optional Firebase service account JSON string for privileged server-side Firestore REST calls.
+# Leave empty on Firebase Starter Tier projects (client SDK + hardened firestore.rules is used).
+FIREBASE_SERVICE_ACCOUNT_JSON=
+
+# Optional comma-separated list of additional allowed CORS origins (empty = same-origin only)
+ALLOWED_ORIGINS=
